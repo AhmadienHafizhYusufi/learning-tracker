@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CategoryForm } from "@/components/category-form";
+import { CreateCategoryButton } from "@/components/create-category-button";
 import { DeleteCategoryButton } from "@/components/delete-category-button";
 import { EditCategoryButton } from "@/components/edit-category-button";
 import { formatDate, formatMinutes } from "@/lib/format";
@@ -31,9 +31,7 @@ export default async function CategoriesPage() {
             {categoryList.length} kategori · {doneTopics} dari {totalTopics} topik selesai
           </p>
         </div>
-        <a href="#new-category" className="btn-primary">
-          + Kategori baru
-        </a>
+        <CreateCategoryButton />
       </div>
 
       {hasAny ? (
@@ -169,14 +167,9 @@ export default async function CategoriesPage() {
         </div>
       ) : (
         <div className="card p-8 text-center text-sm text-muted">
-          Belum ada kategori. Buat kategori pertamamu di bawah untuk mulai mengelompokkan topik belajar.
+          Belum ada kategori. Klik tombol + Kategori baru untuk mulai mengelompokkan topik belajar.
         </div>
       )}
-
-      <section id="new-category" className="card scroll-mt-20 p-5">
-        <h2 className="mb-4 font-semibold">Tambah kategori baru</h2>
-        <CategoryForm />
-      </section>
     </div>
   );
 }
