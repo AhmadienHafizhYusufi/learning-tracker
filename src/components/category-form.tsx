@@ -82,7 +82,7 @@ export function CategoryForm({
         />
       </div>
 
-      <ThumbnailPicker ref={thumbRef} initialUrl={category?.thumbnailUrl} />
+      <ThumbnailPicker ref={thumbRef} initialUrl={category?.thumbnailUrl} variant="free" />
 
       <div>
         <span className="label">Deskripsi</span>

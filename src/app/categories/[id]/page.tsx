@@ -61,13 +61,14 @@ export default async function CategoryDetailPage({
             href={category.thumbnailUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="block border-b border-line bg-paper"
+            className="block border-b border-line bg-paper p-4"
           >
+            {/* Render at natural aspect ratio without cropping (free-sized image). */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={category.thumbnailUrl}
-              alt={`Thumbnail ${category.name}`}
-              className="max-h-64 w-full object-cover"
+              alt={`Gambar ${category.name}`}
+              className="mx-auto block h-auto max-w-full rounded-md"
             />
           </a>
         )}

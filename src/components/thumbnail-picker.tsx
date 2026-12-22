@@ -13,14 +13,17 @@ export type ThumbnailPickerHandle = {
 };
 
 /**
- * Optional cover/thumbnail uploader shared by CategoryForm and TopicForm.
- * Reuses the same client-side WebP compression and `/api/upload` endpoint as RichTextEditor,
- * writing the resulting storage URL to a hidden form field so Server Actions receive it via FormData.
+ * Optional image uploader shared by CategoryForm (`variant="free"`) and TopicForm
+ * (`variant="thumbnail"`). Reuses client-side WebP compression and `/api/upload`, writing
+ * the resulting storage URL to a hidden form field so Server Actions receive it via FormData.
  */
 export const ThumbnailPicker = forwardRef<
   ThumbnailPickerHandle,
-  { name?: string; initialUrl?: string | null; label?: string }
->(function ThumbnailPicker({ name = "thumbnailUrl", initialUrl = "", label = "Thumbnail (opsional)" }, ref) {
+  { name?: string; initialUrl?: string | null; label?: string; variant?: "thumbnail" | "free" }
+>(function ThumbnailPicker({ name = "thumbnailUrl", initialUrl = "", label, variant = "thumbnail" }, ref) {
+  const isFree = variant === "free";
+  const resolvedLabel = label ?? (isFree ? "Gambar (opsional)" : "Thumbnail (opsional)");
+  const noun = isFree ? "gambar" : "thumbnail";
   const [url, setUrl] = useState(initialUrl ?? "");
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -50,7 +53,7 @@ export const ThumbnailPicker = forwardRef<
       const uploadedUrl = await uploadImage(file);
       setUrl(uploadedUrl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengunggah thumbnail");
+      setError(err instanceof Error ? err.message : `Gagal mengunggah ${noun}`);
     } finally {
       uploadingRef.current = false;
       setUploading(false);
@@ -60,7 +63,7 @@ export const ThumbnailPicker = forwardRef<
   return (
     <div>
       <span id={labelId} className="label">
-        {label}
+        {resolvedLabel}
       </span>
 
       {/* Hidden input carries the uploaded storage URL (or "" when cleared) inside FormData. */}
@@ -81,13 +84,18 @@ export const ThumbnailPicker = forwardRef<
 
       {url ? (
         <div className="space-y-2">
-          <div className="relative overflow-hidden rounded-lg border border-line bg-paper">
+          <div className={`relative overflow-hidden rounded-lg border border-line bg-paper ${isFree ? "p-2" : ""}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt="Preview thumbnail" className="h-40 w-full object-cover" />
+            <img
+              src={url}
+              alt={isFree ? "Preview gambar" : "Preview thumbnail"}
+              // Free-size mode preserves the natural aspect ratio without cropping; thumbnail mode crops to a fixed banner.
+              className={isFree ? "mx-auto block h-auto max-w-full rounded-md" : "h-40 w-full object-cover"}
+            />
             {uploading && (
               <div className="absolute inset-0 flex items-center justify-center bg-paper/75 text-xs text-ink">
                 <span className="mr-2 size-3.5 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden />
-                Mengunggah thumbnail…
+                Mengunggah {noun}…
               </div>
             )}
           </div>
@@ -109,7 +117,7 @@ export const ThumbnailPicker = forwardRef<
               disabled={uploading}
               className="rounded-lg px-2.5 py-1.5 text-xs text-muted transition hover:bg-danger/10 hover:text-danger disabled:opacity-50"
             >
-              Hapus thumbnail
+              {isFree ? "Hapus gambar" : "Hapus thumbnail"}
             </button>
           </div>
         </div>
@@ -140,13 +148,15 @@ export const ThumbnailPicker = forwardRef<
           {uploading ? (
             <>
               <span className="size-4 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden />
-              <span>Mengunggah thumbnail…</span>
+              <span>Mengunggah {noun}…</span>
             </>
           ) : (
             <>
               <ImageIcon />
               <span>
-                <span className="block font-medium text-ink">Pilih atau seret gambar thumbnail</span>
+                <span className="block font-medium text-ink">
+                  {isFree ? "Pilih atau seret gambar" : "Pilih atau seret gambar thumbnail"}
+                </span>
                 <span className="block text-xs text-muted">PNG, JPG, WebP, GIF · maks 4 MB</span>
               </span>
             </>

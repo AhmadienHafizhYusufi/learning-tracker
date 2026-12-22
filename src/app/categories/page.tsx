@@ -37,7 +37,8 @@ export default async function CategoriesPage() {
       </div>
 
       {hasAny ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+        // `items-start` lets cards with free-sized images size naturally without stretching adjacent cards.
+        <div className="grid items-start gap-4 sm:grid-cols-2">
           {categoryList.map((c) => {
             const percentDone = c.topicCount ? Math.round((c.doneCount / c.topicCount) * 100) : 0;
             // Strip rich-text HTML tags for the compact 2-line card preview.
@@ -48,14 +49,15 @@ export default async function CategoriesPage() {
                 className="card flex flex-col justify-between overflow-hidden transition hover:border-accent/50"
               >
                 {c.thumbnailUrl && (
-                  <Link href={`/categories/${c.id}`} className="block border-b border-line bg-paper">
+                  <Link href={`/categories/${c.id}`} className="block border-b border-line bg-paper p-3">
+                    {/* Render at natural aspect ratio without cropping (free-sized image). */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={c.thumbnailUrl}
-                      alt={`Thumbnail ${c.name}`}
+                      alt={`Gambar ${c.name}`}
                       loading="lazy"
                       decoding="async"
-                      className="h-36 w-full object-cover"
+                      className="mx-auto block h-auto max-w-full rounded-md"
                     />
                   </Link>
                 )}
