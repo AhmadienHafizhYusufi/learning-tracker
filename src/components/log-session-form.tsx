@@ -21,8 +21,10 @@ type Props = (
 ) & {
   /** Kalau diisi, form berjalan dalam mode edit untuk sesi ini */
   session?: EditableSessionData;
-  /** Dipanggil setelah simpan berhasil / tombol Batal (mode edit) */
+  /** Called after saving succeeds (both create and edit), and when Cancel is clicked in edit mode. */
   onDone?: () => void;
+  /** Optional explicit cancel handler (used when creating a session inside a modal dialog). */
+  onCancel?: () => void;
 };
 
 /**
@@ -31,7 +33,7 @@ type Props = (
  * Kalau `topicId` diberikan, pilihan topik disembunyikan.
  */
 export function LogSessionForm(props: Props) {
-  const { session, onDone } = props;
+  const { session, onDone, onCancel } = props;
   const isEdit = Boolean(session);
   const uid = useId(); // id unik: bisa ada beberapa form di satu halaman
   const today = todayISO();
@@ -68,6 +70,8 @@ export function LogSessionForm(props: Props) {
       formRef.current?.reset();
       editorRef.current?.clear();
       setRows([]);
+      // Notify modal hosts (e.g. FloatingLogSessionButton) to close after resetting the form.
+      onDone?.();
     });
   }
 
@@ -214,8 +218,8 @@ export function LogSessionForm(props: Props) {
         <button type="submit" disabled={pending} className="btn-primary">
           {pending ? "Menyimpan…" : isEdit ? "Simpan perubahan" : "Catat sesi"}
         </button>
-        {isEdit && (
-          <button type="button" onClick={onDone} disabled={pending} className="btn-ghost">
+        {(isEdit || onCancel) && (
+          <button type="button" onClick={onCancel ?? onDone} disabled={pending} className="btn-ghost">
             Batal
           </button>
         )}

@@ -6,8 +6,8 @@ import {
 } from "@/app/actions";
 import type { Resource } from "@/db/schema";
 import { DeleteTopicButton } from "@/components/delete-topic-button";
+import { FloatingLogSessionButton } from "@/components/floating-log-session-button";
 import { ConfirmButton } from "@/components/form-controls";
-import { LogSessionForm } from "@/components/log-session-form";
 import { NoteContent } from "@/components/note-content";
 import { ShareTopic } from "@/components/share-topic";
 import { SortableSessionList } from "@/components/sortable-session-list";
@@ -50,7 +50,7 @@ export default async function TopicDetailPage({ params }: { params: Promise<{ id
         <TableOfContents items={toc} />
       </aside>
 
-    <div className="space-y-6">
+    <div className="space-y-6 pb-16">
       <Link
         href={topic.categoryId ? `/categories/${topic.categoryId}` : "/categories/uncategorized"}
         className="inline-block text-sm text-muted hover:text-ink"
@@ -128,42 +128,41 @@ export default async function TopicDetailPage({ params }: { params: Promise<{ id
       {/* Log sesi belajar (termasuk resource tiap sesi) */}
       <section id="log-sesi" className="card p-5">
         <h2 className="mb-4 font-semibold">Log sesi belajar</h2>
-        <LogSessionForm topicId={topic.id} />
 
         {sessions.length ? (
-          <div className="mt-6 border-t border-line pt-4">
-            <SortableSessionList
-              topicId={topic.id}
-              entries={sessions.map((s) => ({
-                session: {
-                  id: s.id,
-                  title: s.title,
-                  note: s.note,
-                  durationMinutes: s.durationMinutes,
-                  date: s.date,
-                },
-                // Dirender di server, lalu diteruskan ke komponen client sebagai ReactNode
-                content: (
-                  <>
-                    {s.note && (
-                      <div className="mt-3">
-                        <NoteContent html={s.note} sessionId={s.id} />
-                      </div>
-                    )}
-                    {s.resources.length > 0 && (
-                      <ResourceList
-                        resources={s.resources}
-                        topicId={topic.id}
-                        className="mt-3 border-t border-line pt-2"
-                      />
-                    )}
-                  </>
-                ),
-              }))}
-            />
-          </div>
+          <SortableSessionList
+            topicId={topic.id}
+            entries={sessions.map((s) => ({
+              session: {
+                id: s.id,
+                title: s.title,
+                note: s.note,
+                durationMinutes: s.durationMinutes,
+                date: s.date,
+              },
+              // Dirender di server, lalu diteruskan ke komponen client sebagai ReactNode
+              content: (
+                <>
+                  {s.note && (
+                    <div className="mt-3">
+                      <NoteContent html={s.note} sessionId={s.id} />
+                    </div>
+                  )}
+                  {s.resources.length > 0 && (
+                    <ResourceList
+                      resources={s.resources}
+                      topicId={topic.id}
+                      className="mt-3 border-t border-line pt-2"
+                    />
+                  )}
+                </>
+              ),
+            }))}
+          />
         ) : (
-          <p className="mt-6 border-t border-line pt-4 text-sm text-muted">Belum ada sesi untuk topik ini.</p>
+          <p className="text-sm text-muted">
+            Belum ada sesi untuk topik ini. Klik tombol + di kanan bawah untuk mencatat sesi pertamamu.
+          </p>
         )}
 
         {unattachedResources.length > 0 && (
@@ -174,6 +173,7 @@ export default async function TopicDetailPage({ params }: { params: Promise<{ id
         )}
       </section>
     </div>
+      <FloatingLogSessionButton topicId={topic.id} topicTitle={topic.title} />
     </div>
   );
 }

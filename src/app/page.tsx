@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ActivityChart } from "@/components/activity-chart";
-import { LogSessionForm } from "@/components/log-session-form";
+import { FloatingLogSessionButton } from "@/components/floating-log-session-button";
 import { formatDate, formatMinutes } from "@/lib/format";
 import { getAllTopicOptions, getDashboard } from "@/lib/queries";
 import { requirePageUser } from "@/lib/session";
@@ -13,7 +13,7 @@ export default async function DashboardPage() {
   const openTopics = topicOptions.filter((t) => t.status !== "done");
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 pb-16">
       <section>
         <p className="text-sm text-muted">{formatDate(d.today, { weekday: "long", month: "long" })}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">
@@ -39,23 +39,12 @@ export default async function DashboardPage() {
         />
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-5">
-        <div className="card p-5 lg:col-span-3">
-          <div className="mb-4 flex items-baseline justify-between">
-            <h2 className="font-semibold">Aktivitas 14 hari</h2>
-            <span className="text-xs text-muted">menit / hari</span>
-          </div>
-          <ActivityChart data={d.last14} today={d.today} />
+      <section className="card p-5">
+        <div className="mb-4 flex items-baseline justify-between">
+          <h2 className="font-semibold">Aktivitas 14 hari</h2>
+          <span className="text-xs text-muted">menit / hari</span>
         </div>
-
-        <div className="card p-5 lg:col-span-2">
-          <h2 className="mb-4 font-semibold">Catat sesi belajar</h2>
-          {openTopics.length ? (
-            <LogSessionForm topics={openTopics} />
-          ) : (
-            <EmptyHint text="Buat topik dulu sebelum mencatat sesi." />
-          )}
-        </div>
+        <ActivityChart data={d.last14} today={d.today} />
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
@@ -123,6 +112,7 @@ export default async function DashboardPage() {
           )}
         </div>
       </section>
+      <FloatingLogSessionButton topics={openTopics} />
     </div>
   );
 }
