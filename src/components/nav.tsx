@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 const links = [
   { href: "/", label: "Dashboard" },
-  { href: "/topics", label: "Topik" },
+  { href: "/categories", label: "Kategori" },
 ];
 
 export function Nav({ signedIn }: { signedIn: boolean }) {
@@ -22,7 +22,11 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
   return (
     <nav className="flex items-center gap-1">
       {links.map((l) => {
-        const active = l.href === "/" ? pathname === "/" : pathname.startsWith(l.href);
+        // Keep the "Kategori" tab highlighted while viewing a topic inside a category (/topics/[id]).
+        const active =
+          l.href === "/"
+            ? pathname === "/"
+            : pathname.startsWith(l.href) || (l.href === "/categories" && pathname.startsWith("/topics"));
         return (
           <Link
             key={l.href}

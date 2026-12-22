@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { resources, studySessions, topics, users, type TopicStatus } from "@/db/schema";
+import { categories, resources, studySessions, topics, users, type TopicStatus } from "@/db/schema";
 import { shiftDate, todayISO } from "./format";
 import { noteToText } from "./sanitize";
 import { computeStreak, dailyTotals } from "./stats";
@@ -20,24 +20,63 @@ const topicAggregates = {
   lastStudied: sql<string | null>`(select max(ss.date)::text from study_sessions ss where ss.topic_id = "topics"."id")`,
 };
 
+/**
+ * Per-category aggregates computed via correlated subqueries anchored to "categories"."id".
+ * Explicitly filtering `t.user_id = "categories"."user_id"` keeps the ownership invariant
+ * self-contained inside every subquery even if a join were ever changed later.
+ */
+const categoryAggregates = {
+  topicCount: sql<number>`(select count(*) from topics t where t.category_id = "categories"."id" and t.user_id = "categories"."user_id")`.mapWith(Number),
+  doneCount: sql<number>`(select count(*) from topics t where t.category_id = "categories"."id" and t.user_id = "categories"."user_id" and t.status = 'done')`.mapWith(Number),
+  inProgressCount: sql<number>`(select count(*) from topics t where t.category_id = "categories"."id" and t.user_id = "categories"."user_id" and t.status = 'in_progress')`.mapWith(Number),
+  todoCount: sql<number>`(select count(*) from topics t where t.category_id = "categories"."id" and t.user_id = "categories"."user_id" and t.status = 'todo')`.mapWith(Number),
+  totalMinutes: sql<number>`coalesce((select sum(ss.duration_minutes) from study_sessions ss join topics t on t.id = ss.topic_id where t.category_id = "categories"."id" and t.user_id = "categories"."user_id"), 0)`.mapWith(Number),
+  sessionCount: sql<number>`(select count(*) from study_sessions ss join topics t on t.id = ss.topic_id where t.category_id = "categories"."id" and t.user_id = "categories"."user_id")`.mapWith(Number),
+  lastStudied: sql<string | null>`(select max(ss.date)::text from study_sessions ss join topics t on t.id = ss.topic_id where t.category_id = "categories"."id" and t.user_id = "categories"."user_id")`,
+};
+
 /*
  * ATURAN: setiap fungsi di file ini WAJIB menerima `userId` dan memfilter
  * dengan kolom user_id. Jangan pernah membuat query tanpa filter user.
  */
 
-export async function getTopicsWithStats(userId: number, status?: TopicStatus) {
+/**
+ * Fetch topics owned by `userId` with study aggregates and their live category name.
+ * `categoryId: null` filters specifically for uncategorized topics; omitting `categoryId`
+ * returns topics across all categories.
+ */
+export async function getTopicsWithStats(
+  userId: number,
+  filter?: { status?: TopicStatus; categoryId?: number | null },
+) {
+  const categoryCondition =
+    filter?.categoryId === null
+      ? isNull(topics.categoryId)
+      : filter?.categoryId !== undefined
+        ? eq(topics.categoryId, filter.categoryId)
+        : undefined;
+
   return db
     .select({
       id: topics.id,
       title: topics.title,
-      category: topics.category,
+      categoryId: topics.categoryId,
+      // Read the live category name from `categories` so renames propagate everywhere immediately.
+      category: categories.name,
       status: topics.status,
       isPublic: topics.isPublic,
       updatedAt: topics.updatedAt,
       ...topicAggregates,
     })
     .from(topics)
-    .where(and(eq(topics.userId, userId), status ? eq(topics.status, status) : undefined))
+    .leftJoin(categories, and(eq(categories.id, topics.categoryId), eq(categories.userId, userId)))
+    .where(
+      and(
+        eq(topics.userId, userId),
+        filter?.status ? eq(topics.status, filter.status) : undefined,
+        categoryCondition,
+      ),
+    )
     .orderBy(desc(topics.updatedAt));
 }
 
@@ -51,26 +90,109 @@ export async function getAllTopicOptions(userId: number) {
     .orderBy(asc(topics.title));
 }
 
+/** Lightweight list of the user's categories for dropdown selectors. */
 export async function getCategories(userId: number) {
-  const rows = await db
-    .selectDistinct({ category: topics.category })
-    .from(topics)
-    .where(
-      and(
-        eq(topics.userId, userId),
-        sql`${topics.category} is not null and ${topics.category} <> ''`,
-      ),
-    )
-    .orderBy(asc(topics.category));
-  return rows.map((r) => r.category!);
+  return db
+    .select({ id: categories.id, name: categories.name })
+    .from(categories)
+    .where(eq(categories.userId, userId))
+    .orderBy(asc(categories.name));
+}
+
+export type CategoryOption = Awaited<ReturnType<typeof getCategories>>[number];
+
+/** Full category list with topic progress counts, total study time, and last studied date. */
+export async function getCategoriesWithStats(userId: number) {
+  return db
+    .select({
+      id: categories.id,
+      name: categories.name,
+      description: categories.description,
+      createdAt: categories.createdAt,
+      updatedAt: categories.updatedAt,
+      ...categoryAggregates,
+    })
+    .from(categories)
+    .where(eq(categories.userId, userId))
+    .orderBy(asc(categories.name));
+}
+
+export type CategoryWithStats = Awaited<ReturnType<typeof getCategoriesWithStats>>[number];
+
+/**
+ * Aggregate metrics for topics that do not belong to any category (`category_id IS NULL`).
+ * Computed in two small parallel queries so empty-session topics still contribute to topic counts.
+ */
+export async function getUncategorizedStats(userId: number) {
+  const [[topicStats], [sessionStats]] = await Promise.all([
+    db
+      .select({
+        topicCount: sql<number>`count(*)`.mapWith(Number),
+        doneCount: sql<number>`count(*) filter (where ${topics.status} = 'done')`.mapWith(Number),
+        inProgressCount: sql<number>`count(*) filter (where ${topics.status} = 'in_progress')`.mapWith(Number),
+        todoCount: sql<number>`count(*) filter (where ${topics.status} = 'todo')`.mapWith(Number),
+      })
+      .from(topics)
+      .where(and(eq(topics.userId, userId), isNull(topics.categoryId))),
+    db
+      .select({
+        totalMinutes: sql<number>`coalesce(sum(${studySessions.durationMinutes}), 0)`.mapWith(Number),
+        sessionCount: sql<number>`count(*)`.mapWith(Number),
+        lastStudied: sql<string | null>`max(${studySessions.date})::text`,
+      })
+      .from(studySessions)
+      .innerJoin(topics, eq(topics.id, studySessions.topicId))
+      .where(and(eq(studySessions.userId, userId), eq(topics.userId, userId), isNull(topics.categoryId))),
+  ]);
+
+  return {
+    topicCount: topicStats?.topicCount ?? 0,
+    doneCount: topicStats?.doneCount ?? 0,
+    inProgressCount: topicStats?.inProgressCount ?? 0,
+    todoCount: topicStats?.todoCount ?? 0,
+    totalMinutes: sessionStats?.totalMinutes ?? 0,
+    sessionCount: sessionStats?.sessionCount ?? 0,
+    lastStudied: sessionStats?.lastStudied ?? null,
+  };
+}
+
+/**
+ * Fetch a single category owned by `userId` together with all of its topics and summary totals.
+ * Returns `null` when the category does not exist or belongs to another user.
+ */
+export async function getCategoryDetail(userId: number, categoryId: number) {
+  const [category] = await db
+    .select()
+    .from(categories)
+    .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
+  if (!category) return null;
+
+  const categoryTopics = await getTopicsWithStats(userId, { categoryId });
+  const totalMinutes = categoryTopics.reduce((sum, t) => sum + t.totalMinutes, 0);
+  const sessionCount = categoryTopics.reduce((sum, t) => sum + t.sessionCount, 0);
+  const doneCount = categoryTopics.filter((t) => t.status === "done").length;
+
+  return {
+    category,
+    topics: categoryTopics,
+    totalMinutes,
+    sessionCount,
+    doneCount,
+  };
 }
 
 export async function getTopic(userId: number, id: number) {
-  const [topic] = await db
-    .select()
+  const [row] = await db
+    .select({
+      topic: topics,
+      categoryName: categories.name,
+    })
     .from(topics)
+    .leftJoin(categories, and(eq(categories.id, topics.categoryId), eq(categories.userId, userId)))
     .where(and(eq(topics.id, id), eq(topics.userId, userId)));
-  if (!topic) return null;
+  if (!row) return null;
+
+  const topic = { ...row.topic, category: row.categoryName };
 
   const [sessions, links] = await Promise.all([
     db
@@ -150,7 +272,7 @@ export async function getDashboard(userId: number) {
       .where(eq(studySessions.userId, userId))
       .orderBy(desc(studySessions.date), desc(studySessions.createdAt))
       .limit(6),
-    getTopicsWithStats(userId, "in_progress"),
+    getTopicsWithStats(userId, { status: "in_progress" }),
   ]);
 
   const count = (s: TopicStatus) => statusCounts.find((r) => r.status === s)?.count ?? 0;
@@ -189,7 +311,8 @@ export async function getPublicTopic(publicId: string) {
       userId: topics.userId,
       title: topics.title,
       description: topics.description,
-      category: topics.category,
+      // Join `categories` so renamed or deleted categories reflect on shared pages automatically.
+      category: categories.name,
       status: topics.status,
       ownerName: users.name,
       ownerLogin: users.login,
@@ -197,6 +320,7 @@ export async function getPublicTopic(publicId: string) {
     })
     .from(topics)
     .innerJoin(users, eq(users.id, topics.userId))
+    .leftJoin(categories, eq(categories.id, topics.categoryId))
     .where(and(eq(topics.publicId, publicId), eq(topics.isPublic, true)));
   if (!topic) return null;
 

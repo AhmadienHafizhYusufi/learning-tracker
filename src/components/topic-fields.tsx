@@ -1,14 +1,24 @@
 import type { Topic } from "@/db/schema";
 import { STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
+import type { CategoryOption } from "@/lib/queries";
 
-/** Field form topik, dipakai untuk tambah & edit */
+/**
+ * Shared topic form fields for both creating and editing a topic.
+ * Categories are selected from the user's managed `categories` table (or left empty
+ * for "Tanpa kategori"). Pass `defaultCategoryId` when adding a topic from inside
+ * a specific category page so that category is pre-selected automatically.
+ */
 export function TopicFields({
   topic,
   categories,
+  defaultCategoryId,
 }: {
-  topic?: Pick<Topic, "title" | "category" | "description" | "status">;
-  categories: string[];
+  topic?: Pick<Topic, "title" | "categoryId" | "description" | "status">;
+  categories: CategoryOption[];
+  defaultCategoryId?: number | null;
 }) {
+  const initialCategoryId = topic ? topic.categoryId : (defaultCategoryId ?? null);
+
   return (
     <>
       <div className="sm:col-span-2">
@@ -26,22 +36,22 @@ export function TopicFields({
         />
       </div>
       <div>
-        <label className="label" htmlFor="category">
+        <label className="label" htmlFor="categoryId">
           Kategori
         </label>
-        <input
-          id="category"
-          name="category"
-          list="category-list"
-          defaultValue={topic?.category ?? ""}
-          placeholder="mis. Frontend"
+        <select
+          id="categoryId"
+          name="categoryId"
+          defaultValue={initialCategoryId !== null ? String(initialCategoryId) : ""}
           className="input"
-        />
-        <datalist id="category-list">
+        >
+          <option value="">Tanpa kategori</option>
           {categories.map((c) => (
-            <option key={c} value={c} />
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
           ))}
-        </datalist>
+        </select>
       </div>
       <div>
         <label className="label" htmlFor="status">

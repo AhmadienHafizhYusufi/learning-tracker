@@ -1,0 +1,77 @@
+import Link from "next/link";
+import { setTopicStatus } from "@/app/actions";
+import type { TopicStatus } from "@/db/schema";
+import { DeleteTopicButton } from "@/components/delete-topic-button";
+import { AutoSubmitSelect } from "@/components/form-controls";
+import { formatDate, formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
+import type { TopicWithStats } from "@/lib/queries";
+
+const STATUS_SELECT: Record<TopicStatus, string> = {
+  todo: "bg-line/70 text-muted",
+  in_progress: "bg-warm-soft text-warm",
+  done: "bg-accent-soft text-accent",
+};
+
+/**
+ * Shared topic list card used by category detail pages, the uncategorized page,
+ * and the direct `/topics` listing. Each row supports inline status changes and deletion.
+ */
+export function TopicList({
+  topics,
+  showCategory = false,
+  emptyMessage,
+}: {
+  topics: TopicWithStats[];
+  showCategory?: boolean;
+  emptyMessage: string;
+}) {
+  if (!topics.length) {
+    return <div className="card p-8 text-center text-sm text-muted">{emptyMessage}</div>;
+  }
+
+  return (
+    <ul className="card divide-y divide-line">
+      {topics.map((t) => (
+        <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+          <Link href={`/topics/${t.id}`} className="group min-w-0 flex-1 basis-60">
+            <span className="flex items-center gap-2">
+              <span className="font-medium group-hover:text-accent">{t.title}</span>
+              {t.isPublic && (
+                <span
+                  title="Bisa dilihat orang lain lewat link"
+                  className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent"
+                >
+                  Publik
+                </span>
+              )}
+            </span>
+            <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
+              {showCategory && t.category && <span>{t.category}</span>}
+              <span className="num">{formatMinutes(t.totalMinutes)}</span>
+              <span>{t.sessionCount} sesi</span>
+              {t.resourceCount > 0 && (
+                <span>
+                  {t.resourceDone}/{t.resourceCount} resource
+                </span>
+              )}
+              {t.lastStudied && <span>terakhir {formatDate(t.lastStudied, { year: undefined })}</span>}
+            </span>
+          </Link>
+          <div className="flex items-center gap-2">
+            <form action={setTopicStatus}>
+              <input type="hidden" name="id" value={t.id} />
+              <AutoSubmitSelect
+                name="status"
+                ariaLabel={`Ubah status ${t.title}`}
+                defaultValue={t.status}
+                className={`cursor-pointer rounded-full border-0 py-1 pr-7 pl-3 text-xs font-medium outline-none focus:ring-2 focus:ring-accent/30 ${STATUS_SELECT[t.status]}`}
+                options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+              />
+            </form>
+            <DeleteTopicButton topic={t} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}

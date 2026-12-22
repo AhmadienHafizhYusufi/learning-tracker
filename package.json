@@ -13,6 +13,7 @@
     "db:seed": "node --env-file=.env --experimental-strip-types src/db/seed.ts",
     "db:check": "node --env-file=.env scripts/check-db.mjs",
     "db:migrate-multiuser": "node --env-file=.env scripts/migrate-multiuser.mjs",
+    "db:migrate-categories": "node --env-file=.env scripts/migrate-categories.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

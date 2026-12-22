@@ -43,12 +43,37 @@ const ownerColumn = () =>
     .notNull()
     .references(() => users.id, { onDelete: "cascade" });
 
+/**
+ * User-managed learning categories (e.g., "Frontend", "Backend", "System Design").
+ * Each user owns an independent set of categories; the composite unique index on
+ * (user_id, name) prevents duplicate names for the same user while allowing
+ * different users to share the same category name.
+ */
+export const categories = pgTable("categories", {
+  id: serial("id").primaryKey(),
+  userId: ownerColumn(),
+  name: text("name").notNull(),
+  description: text("description"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("categories_user_id_idx").on(t.userId),
+  // Use a unique index rather than a table-level unique constraint so `drizzle-kit push`
+  // can evolve the schema without prompting to truncate existing rows.
+  uniqueIndex("categories_user_name_idx").on(t.userId, t.name),
+]);
+
 /** Topik / materi yang sedang dipelajari */
 export const topics = pgTable("topics", {
   id: serial("id").primaryKey(),
   userId: ownerColumn(),
   title: text("title").notNull(),
   description: text("description"),
+  // Nullable FK with ON DELETE SET NULL so deleting a category unassigns its topics
+  // (moving them to "Tanpa kategori") instead of cascading and destroying study notes.
+  categoryId: integer("category_id").references(() => categories.id, { onDelete: "set null" }),
+  // Legacy free-text column kept nullable so `db:push` never drops historical values
+  // before `db:migrate-categories` backfills `categories` and `topics.category_id`.
   category: text("category"),
   status: topicStatus("status").notNull().default("todo"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -60,6 +85,7 @@ export const topics = pgTable("topics", {
   publicId: text("public_id"),
 }, (t) => [
   index("topics_user_id_idx").on(t.userId),
+  index("topics_category_id_idx").on(t.categoryId),
   // Unique index (bukan unique constraint) → `db:push` tidak menawarkan truncate tabel
   uniqueIndex("topics_public_id_idx").on(t.publicId),
 ]);
@@ -98,6 +124,7 @@ export const resources = pgTable("resources", {
 }, (t) => [index("resources_user_id_idx").on(t.userId)]);
 
 export type User = typeof users.$inferSelect;
+export type Category = typeof categories.$inferSelect;
 export type Topic = typeof topics.$inferSelect;
 export type StudySession = typeof studySessions.$inferSelect;
 export type Resource = typeof resources.$inferSelect;

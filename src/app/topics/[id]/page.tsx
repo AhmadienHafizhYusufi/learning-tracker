@@ -52,8 +52,11 @@ export default async function TopicDetailPage({ params }: { params: Promise<{ id
       </aside>
 
     <div className="space-y-6">
-      <Link href="/topics" className="inline-block text-sm text-muted hover:text-ink">
-        ← Semua topik
+      <Link
+        href={topic.categoryId ? `/categories/${topic.categoryId}` : "/categories/uncategorized"}
+        className="inline-block text-sm text-muted hover:text-ink"
+      >
+        ← {topic.category ?? "Tanpa kategori"}
       </Link>
 
       {/* Header */}
@@ -62,7 +65,14 @@ export default async function TopicDetailPage({ params }: { params: Promise<{ id
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={topic.status} />
-              {topic.category && <span className="text-xs text-muted">{topic.category}</span>}
+              {topic.categoryId && topic.category && (
+                <Link
+                  href={`/categories/${topic.categoryId}`}
+                  className="text-xs text-muted hover:text-accent hover:underline"
+                >
+                  {topic.category}
+                </Link>
+              )}
             </div>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">{topic.title}</h1>
             {topic.description && <p className="mt-1 max-w-prose text-sm text-muted">{topic.description}</p>}

@@ -62,8 +62,8 @@ export default async function DashboardPage() {
         <div className="card p-5">
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="font-semibold">Sedang dipelajari</h2>
-            <Link href="/topics?status=in_progress" className="text-xs text-muted hover:text-ink">
-              Lihat semua →
+            <Link href="/categories" className="text-xs text-muted hover:text-ink">
+              Lihat kategori →
             </Link>
           </div>
           {d.inProgress.length ? (
@@ -152,8 +152,8 @@ function EmptyHint({ text }: { text: string }) {
   return (
     <div className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">
       {text}{" "}
-      <Link href="/topics#new" className="text-accent hover:underline">
-        Tambah topik
+      <Link href="/categories" className="text-accent hover:underline">
+        Buka kategori
       </Link>
     </div>
   );

@@ -1,26 +1,24 @@
 import Link from "next/link";
-import { createTopic, setTopicStatus } from "@/app/actions";
+import { createTopic } from "@/app/actions";
 import type { TopicStatus } from "@/db/schema";
 import { topicStatus } from "@/db/schema";
-import { DeleteTopicButton } from "@/components/delete-topic-button";
-import { AutoSubmitSelect, SubmitButton } from "@/components/form-controls";
+import { SubmitButton } from "@/components/form-controls";
 import { TopicFields } from "@/components/topic-fields";
-import { formatDate, formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
+import { TopicList } from "@/components/topic-list";
+import { STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
 import { getCategories, getTopicsWithStats } from "@/lib/queries";
 import { requirePageUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-const STATUS_SELECT: Record<TopicStatus, string> = {
-  todo: "bg-line/70 text-muted",
-  in_progress: "bg-warm-soft text-warm",
-  done: "bg-accent-soft text-accent",
-};
-
+/**
+ * Direct all-topics view retained for bookmarks and cross-category filtering,
+ * while the primary navigation tab routes users through `/categories`.
+ */
 export default async function TopicsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; category?: string }>;
+  searchParams: Promise<{ status?: string; categoryId?: string }>;
 }) {
   const sp = await searchParams;
   const status = (topicStatus.enumValues as readonly string[]).includes(sp.status ?? "")
@@ -29,20 +27,24 @@ export default async function TopicsPage({
 
   const userId = await requirePageUser();
   const [all, categories] = await Promise.all([getTopicsWithStats(userId), getCategories(userId)]);
-  const category = sp.category && categories.includes(sp.category) ? sp.category : undefined;
+  const parsedCategoryId = sp.categoryId ? Number(sp.categoryId) : undefined;
+  const categoryId =
+    parsedCategoryId && categories.some((c) => c.id === parsedCategoryId)
+      ? parsedCategoryId
+      : undefined;
 
   const filtered = all
     .filter((t) => !status || t.status === status)
-    .filter((t) => !category || t.category === category)
+    .filter((t) => !categoryId || t.categoryId === categoryId)
     .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status));
 
   const countBy = (s?: TopicStatus) => (s ? all.filter((t) => t.status === s).length : all.length);
-  const href = (next: { status?: string; category?: string }) => {
+  const href = (next: { status?: string; categoryId?: number }) => {
     const p = new URLSearchParams();
     const st = "status" in next ? next.status : status;
-    const ct = "category" in next ? next.category : category;
+    const ct = "categoryId" in next ? next.categoryId : categoryId;
     if (st) p.set("status", st);
-    if (ct) p.set("category", ct);
+    if (ct) p.set("categoryId", String(ct));
     const q = p.toString();
     return q ? `/topics?${q}` : "/topics";
   };
@@ -51,7 +53,10 @@ export default async function TopicsPage({
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Topik belajar</h1>
+          <Link href="/categories" className="text-xs text-muted hover:text-ink">
+            ← Semua kategori
+          </Link>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Semua topik</h1>
           <p className="text-sm text-muted">
             {countBy("done")} dari {countBy()} topik selesai
           </p>
@@ -61,7 +66,7 @@ export default async function TopicsPage({
         </a>
       </div>
 
-      {/* Filter status */}
+      {/* Filter status & kategori */}
       <div className="flex flex-wrap gap-2">
         {[undefined, ...STATUS_ORDER].map((s) => {
           const active = status === s;
@@ -80,71 +85,29 @@ export default async function TopicsPage({
         {categories.length > 0 && <span className="mx-1 self-center text-line">|</span>}
         {categories.map((c) => (
           <Link
-            key={c}
-            href={href({ category: category === c ? undefined : c })}
+            key={c.id}
+            href={href({ categoryId: categoryId === c.id ? undefined : c.id })}
             className={`rounded-full border px-3 py-1 text-sm transition ${
-              category === c ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:text-ink"
+              categoryId === c.id ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:text-ink"
             }`}
           >
-            {c}
+            {c.name}
           </Link>
         ))}
       </div>
 
-      {filtered.length ? (
-        <ul className="card divide-y divide-line">
-          {filtered.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
-              <Link href={`/topics/${t.id}`} className="group min-w-0 flex-1 basis-60">
-                <span className="flex items-center gap-2">
-                  <span className="font-medium group-hover:text-accent">{t.title}</span>
-                  {t.isPublic && (
-                    <span
-                      title="Bisa dilihat orang lain lewat link"
-                      className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent"
-                    >
-                      Publik
-                    </span>
-                  )}
-                </span>
-                <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
-                  {t.category && <span>{t.category}</span>}
-                  <span className="num">{formatMinutes(t.totalMinutes)}</span>
-                  <span>{t.sessionCount} sesi</span>
-                  {t.resourceCount > 0 && (
-                    <span>
-                      {t.resourceDone}/{t.resourceCount} resource
-                    </span>
-                  )}
-                  {t.lastStudied && <span>terakhir {formatDate(t.lastStudied, { year: undefined })}</span>}
-                </span>
-              </Link>
-              <div className="flex items-center gap-2">
-                <form action={setTopicStatus}>
-                  <input type="hidden" name="id" value={t.id} />
-                  <AutoSubmitSelect
-                    name="status"
-                    ariaLabel={`Ubah status ${t.title}`}
-                    defaultValue={t.status}
-                    className={`cursor-pointer rounded-full border-0 py-1 pr-7 pl-3 text-xs font-medium outline-none focus:ring-2 focus:ring-accent/30 ${STATUS_SELECT[t.status]}`}
-                    options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
-                  />
-                </form>
-                <DeleteTopicButton topic={t} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="card p-8 text-center text-sm text-muted">
-          {all.length ? "Tidak ada topik dengan filter ini." : "Belum ada topik. Tambahkan topik pertamamu di bawah."}
-        </div>
-      )}
+      <TopicList
+        topics={filtered}
+        showCategory
+        emptyMessage={
+          all.length ? "Tidak ada topik dengan filter ini." : "Belum ada topik. Tambahkan topik pertamamu di bawah."
+        }
+      />
 
       <section id="new" className="card scroll-mt-20 p-5">
         <h2 className="mb-4 font-semibold">Tambah topik baru</h2>
         <form action={createTopic} className="grid gap-3 sm:grid-cols-2">
-          <TopicFields categories={categories} />
+          <TopicFields categories={categories} defaultCategoryId={categoryId ?? null} />
           <div className="sm:col-span-2">
             <SubmitButton>Simpan topik</SubmitButton>
           </div>
