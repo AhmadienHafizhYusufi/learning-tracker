@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { TopicForm } from "@/components/topic-form";
+import { CreateTopicButton } from "@/components/create-topic-button";
 import { TopicList } from "@/components/topic-list";
 import { topicStatus, type TopicStatus } from "@/db/schema";
 import { formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
@@ -72,36 +72,38 @@ export default async function UncategorizedTopicsPage({
         </div>
       </section>
 
-      <div className="flex flex-wrap gap-2">
-        {[undefined, ...STATUS_ORDER].map((s) => {
-          const active = status === s;
-          return (
-            <Link
-              key={s ?? "all"}
-              href={filterHref(s)}
-              className={`rounded-full border px-3 py-1 text-sm transition ${
-                active ? "border-ink bg-ink text-paper" : "border-line text-muted hover:text-ink"
-              }`}
-            >
-              {s ? STATUS_LABEL[s] : "Semua"} <span className="num opacity-70">{countBy(s)}</span>
-            </Link>
-          );
-        })}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Daftar topik</h2>
+          <CreateTopicButton categories={allCategories} defaultCategoryId={null} />
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {[undefined, ...STATUS_ORDER].map((s) => {
+            const active = status === s;
+            return (
+              <Link
+                key={s ?? "all"}
+                href={filterHref(s)}
+                className={`rounded-full border px-3 py-1 text-sm transition ${
+                  active ? "border-ink bg-ink text-paper" : "border-line text-muted hover:text-ink"
+                }`}
+              >
+                {s ? STATUS_LABEL[s] : "Semua"} <span className="num opacity-70">{countBy(s)}</span>
+              </Link>
+            );
+          })}
+        </div>
+
+        <TopicList
+          topics={filtered}
+          emptyMessage={
+            topics.length
+              ? "Tidak ada topik dengan filter status ini."
+              : "Semua topikmu sudah punya kategori."
+          }
+        />
       </div>
-
-      <TopicList
-        topics={filtered}
-        emptyMessage={
-          topics.length
-            ? "Tidak ada topik dengan filter status ini."
-            : "Semua topikmu sudah punya kategori."
-        }
-      />
-
-      <section id="new-topic" className="card scroll-mt-20 p-5">
-        <h2 className="mb-4 font-semibold">Tambah topik baru</h2>
-        <TopicForm categories={allCategories} defaultCategoryId={null} />
-      </section>
     </div>
   );
 }

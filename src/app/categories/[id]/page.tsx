@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CategoryForm } from "@/components/category-form";
+import { CreateTopicButton } from "@/components/create-topic-button";
 import { DeleteCategoryButton } from "@/components/delete-category-button";
 import { NoteContent } from "@/components/note-content";
-import { TopicForm } from "@/components/topic-form";
 import { TopicList } from "@/components/topic-list";
 import { topicStatus, type TopicStatus } from "@/db/schema";
 import { formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
@@ -132,9 +132,11 @@ export default async function CategoryDetailPage({
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Topik di kategori ini</h2>
-          <a href="#new-topic" className="btn-primary">
-            + Topik baru
-          </a>
+          <CreateTopicButton
+            categories={allCategories}
+            defaultCategoryId={category.id}
+            categoryName={category.name}
+          />
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -159,16 +161,10 @@ export default async function CategoryDetailPage({
           emptyMessage={
             topics.length
               ? "Tidak ada topik dengan filter status ini."
-              : "Belum ada topik di kategori ini. Tambahkan topik pertamamu di bawah."
+              : "Belum ada topik di kategori ini. Klik tombol + Topik baru untuk menambahkan."
           }
         />
       </div>
-
-      {/* Add topic pre-assigned to this category */}
-      <section id="new-topic" className="card scroll-mt-20 p-5">
-        <h2 className="mb-4 font-semibold">Tambah topik di “{category.name}”</h2>
-        <TopicForm categories={allCategories} defaultCategoryId={category.id} />
-      </section>
     </div>
   );
 }

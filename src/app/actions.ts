@@ -508,15 +508,17 @@ export async function logSession(formData: FormData): Promise<ActionResult> {
   if (!(await ownsTopic(userId, data.topicId))) return { ok: false, error: "Topik tidak ditemukan" };
 
   await db.transaction(async (tx) => {
-    // Sesi baru ditaruh paling atas: posisinya 1 lebih kecil dari posisi terkecil di topik ini
-    const [{ minPos }] = await tx
-      .select({ minPos: sql<number>`coalesce(min(${studySessions.position}), 0)`.mapWith(Number) })
+    // Place every new session strictly below the last existing session in this topic.
+    // Defaulting `coalesce(..., -1)` ensures the first session starts at position 0 (matching
+    // `reorderSessions` 0-based indexing) while still appending after legacy negative or zero positions.
+    const [{ maxPos }] = await tx
+      .select({ maxPos: sql<number>`coalesce(max(${studySessions.position}), -1)`.mapWith(Number) })
       .from(studySessions)
       .where(and(eq(studySessions.topicId, data.topicId), eq(studySessions.userId, userId)));
 
     const [session] = await tx
       .insert(studySessions)
-      .values({ ...data, userId, position: minPos - 1, note: note ? sanitizeNote(note) : null })
+      .values({ ...data, userId, position: maxPos + 1, note: note ? sanitizeNote(note) : null })
       .returning({ id: studySessions.id });
 
     if (links.length) {

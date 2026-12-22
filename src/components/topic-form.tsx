@@ -18,11 +18,14 @@ export function TopicForm({
   categories,
   defaultCategoryId,
   submitLabel,
+  onCancel,
 }: {
   topic?: Pick<Topic, "id" | "title" | "categoryId" | "description" | "thumbnailUrl" | "status">;
   categories: CategoryOption[];
   defaultCategoryId?: number | null;
   submitLabel?: string;
+  /** Optional cancel handler used when the form is rendered inside a modal dialog. */
+  onCancel?: () => void;
 }) {
   const isEdit = Boolean(topic);
   const uid = useId();
@@ -141,10 +144,15 @@ export function TopicForm({
         </p>
       )}
 
-      <div className="sm:col-span-2">
+      <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
         <button type="submit" disabled={pending} className="btn-primary">
           {pending ? "Menyimpan…" : (submitLabel ?? (isEdit ? "Simpan perubahan" : "Simpan topik"))}
         </button>
+        {onCancel && (
+          <button type="button" onClick={onCancel} disabled={pending} className="btn-ghost">
+            Batal
+          </button>
+        )}
       </div>
     </form>
   );
