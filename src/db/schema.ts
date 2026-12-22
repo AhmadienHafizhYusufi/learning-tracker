@@ -53,7 +53,10 @@ export const categories = pgTable("categories", {
   id: serial("id").primaryKey(),
   userId: ownerColumn(),
   name: text("name").notNull(),
+  // Optional sanitized HTML from RichTextEditor (or legacy plain text).
   description: text("description"),
+  // Optional cover/thumbnail image stored in app-managed upload storage (/api/upload).
+  thumbnailUrl: text("thumbnail_url"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -68,7 +71,10 @@ export const topics = pgTable("topics", {
   id: serial("id").primaryKey(),
   userId: ownerColumn(),
   title: text("title").notNull(),
+  // Optional sanitized HTML from RichTextEditor (or legacy plain text).
   description: text("description"),
+  // Optional cover/thumbnail image stored in app-managed upload storage (/api/upload).
+  thumbnailUrl: text("thumbnail_url"),
   // Nullable FK with ON DELETE SET NULL so deleting a category unassigns its topics
   // (moving them to "Tanpa kategori") instead of cascading and destroying study notes.
   categoryId: integer("category_id").references(() => categories.id, { onDelete: "set null" }),

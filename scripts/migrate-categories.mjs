@@ -30,9 +30,12 @@ try {
         "user_id" integer NOT NULL,
         "name" text NOT NULL,
         "description" text,
+        "thumbnail_url" text,
         "created_at" timestamp with time zone DEFAULT now() NOT NULL,
         "updated_at" timestamp with time zone DEFAULT now() NOT NULL
       )`;
+    // Ensure thumbnail_url exists even if `categories` was created by an earlier run of this script.
+    await tx`ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "thumbnail_url" text`;
 
     const catFk = "categories_user_id_users_id_fk";
     const [catFkExists] = await tx`SELECT 1 FROM pg_constraint WHERE conname = ${catFk}`;
@@ -46,8 +49,9 @@ try {
     await tx`CREATE INDEX IF NOT EXISTS "categories_user_id_idx" ON "categories" USING btree ("user_id")`;
     await tx`CREATE UNIQUE INDEX IF NOT EXISTS "categories_user_name_idx" ON "categories" USING btree ("user_id", "name")`;
 
-    // 2. Add `category_id` column + nullable FK (ON DELETE SET NULL) + index on `topics`.
+    // 2. Add `category_id` and `thumbnail_url` columns + nullable FK (ON DELETE SET NULL) + index on `topics`.
     await tx`ALTER TABLE "topics" ADD COLUMN IF NOT EXISTS "category_id" integer`;
+    await tx`ALTER TABLE "topics" ADD COLUMN IF NOT EXISTS "thumbnail_url" text`;
 
     const topicCatFk = "topics_category_id_categories_id_fk";
     const [topicCatFkExists] = await tx`SELECT 1 FROM pg_constraint WHERE conname = ${topicCatFk}`;

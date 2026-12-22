@@ -3,18 +3,17 @@ import { notFound } from "next/navigation";
 import {
   deleteResource,
   toggleResource,
-  updateTopic,
 } from "@/app/actions";
 import type { Resource } from "@/db/schema";
 import { DeleteTopicButton } from "@/components/delete-topic-button";
-import { ConfirmButton, SubmitButton } from "@/components/form-controls";
+import { ConfirmButton } from "@/components/form-controls";
 import { LogSessionForm } from "@/components/log-session-form";
 import { NoteContent } from "@/components/note-content";
 import { ShareTopic } from "@/components/share-topic";
 import { SortableSessionList } from "@/components/sortable-session-list";
 import { StatusBadge } from "@/components/status-badge";
 import { TableOfContents, type TocItem } from "@/components/table-of-contents";
-import { TopicFields } from "@/components/topic-fields";
+import { TopicForm } from "@/components/topic-form";
 import { extractNoteHeadings, headingId } from "@/lib/headings";
 import { formatMinutes, hostOf, RESOURCE_LABEL, safeHref } from "@/lib/format";
 import { getCategories, getTopic } from "@/lib/queries";
@@ -60,52 +59,70 @@ export default async function TopicDetailPage({ params }: { params: Promise<{ id
       </Link>
 
       {/* Header */}
-      <section id="topik" className="card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={topic.status} />
-              {topic.categoryId && topic.category && (
-                <Link
-                  href={`/categories/${topic.categoryId}`}
-                  className="text-xs text-muted hover:text-accent hover:underline"
-                >
-                  {topic.category}
-                </Link>
+      <section id="topik" className="card overflow-hidden">
+        {topic.thumbnailUrl && (
+          <a
+            href={topic.thumbnailUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block border-b border-line bg-paper"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={topic.thumbnailUrl}
+              alt={`Thumbnail ${topic.title}`}
+              className="max-h-64 w-full object-cover"
+            />
+          </a>
+        )}
+
+        <div className="p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status={topic.status} />
+                {topic.categoryId && topic.category && (
+                  <Link
+                    href={`/categories/${topic.categoryId}`}
+                    className="text-xs text-muted hover:text-accent hover:underline"
+                  >
+                    {topic.category}
+                  </Link>
+                )}
+              </div>
+              <h1 className="mt-2 text-2xl font-semibold tracking-tight">{topic.title}</h1>
+              {topic.description && (
+                <div className="mt-2 max-w-prose text-muted">
+                  <NoteContent html={topic.description} />
+                </div>
               )}
             </div>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight">{topic.title}</h1>
-            {topic.description && <p className="mt-1 max-w-prose text-sm text-muted">{topic.description}</p>}
+            <dl className="grid grid-cols-3 gap-6 text-right">
+              <Metric label="Waktu" value={formatMinutes(totalMinutes)} />
+              <Metric label="Sesi" value={`${sessions.length}`} />
+              <Metric label="Resource" value={`${resourceDone}/${resourceCount}`} />
+            </dl>
           </div>
-          <dl className="grid grid-cols-3 gap-6 text-right">
-            <Metric label="Waktu" value={formatMinutes(totalMinutes)} />
-            <Metric label="Sesi" value={`${sessions.length}`} />
-            <Metric label="Resource" value={`${resourceDone}/${resourceCount}`} />
-          </dl>
-        </div>
 
-        <ShareTopic topicId={topic.id} initialPublic={topic.isPublic} initialPublicId={topic.publicId} />
+          <ShareTopic topicId={topic.id} initialPublic={topic.isPublic} initialPublicId={topic.publicId} />
 
-        <details className="group mt-4 border-t border-line pt-4">
-          <summary className="cursor-pointer list-none text-sm text-muted hover:text-ink">
-            <span className="group-open:hidden">✎ Edit topik</span>
-            <span className="hidden group-open:inline">× Tutup edit</span>
-          </summary>
-          <form action={updateTopic} className="mt-4 grid gap-3 sm:grid-cols-2">
-            <input type="hidden" name="id" value={topic.id} />
-            <TopicFields topic={topic} categories={categories} />
-            <div className="flex items-center justify-between sm:col-span-2">
-              <SubmitButton>Simpan perubahan</SubmitButton>
+          <details className="group mt-4 border-t border-line pt-4">
+            <summary className="cursor-pointer list-none text-sm text-muted hover:text-ink">
+              <span className="group-open:hidden">✎ Edit topik</span>
+              <span className="hidden group-open:inline">× Tutup edit</span>
+            </summary>
+            <div className="mt-4">
+              <TopicForm topic={topic} categories={categories} />
             </div>
-          </form>
-          <div className="mt-3 text-right">
-            <DeleteTopicButton
-              variant="link"
-              goToList
-              topic={{ id: topic.id, title: topic.title, sessionCount: sessions.length, resourceCount }}
-            />
-          </div>
-        </details>
+            <div className="mt-3 text-right">
+              <DeleteTopicButton
+                variant="link"
+                goToList
+                topic={{ id: topic.id, title: topic.title, sessionCount: sessions.length, resourceCount }}
+              />
+            </div>
+          </details>
+        </div>
       </section>
 
       {/* Log sesi belajar (termasuk resource tiap sesi) */}

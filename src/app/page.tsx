@@ -71,9 +71,21 @@ export default async function DashboardPage() {
               {d.inProgress.slice(0, 5).map((t) => (
                 <li key={t.id}>
                   <Link href={`/topics/${t.id}`} className="flex items-center justify-between gap-3 py-2.5 hover:text-accent">
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">{t.title}</span>
-                      {t.category && <span className="text-xs text-muted">{t.category}</span>}
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      {t.thumbnailUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={t.thumbnailUrl}
+                          alt={`Thumbnail ${t.title}`}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-9 w-12 shrink-0 rounded border border-line bg-paper object-cover"
+                        />
+                      )}
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium">{t.title}</span>
+                        {t.category && <span className="text-xs text-muted">{t.category}</span>}
+                      </span>
                     </span>
                     <span className="num shrink-0 text-xs text-muted">{formatMinutes(t.totalMinutes)}</span>
                   </Link>

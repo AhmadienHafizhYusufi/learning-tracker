@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createTopic } from "@/app/actions";
 import { CategoryForm } from "@/components/category-form";
 import { DeleteCategoryButton } from "@/components/delete-category-button";
-import { SubmitButton } from "@/components/form-controls";
-import { TopicFields } from "@/components/topic-fields";
+import { NoteContent } from "@/components/note-content";
+import { TopicForm } from "@/components/topic-form";
 import { TopicList } from "@/components/topic-list";
 import { topicStatus, type TopicStatus } from "@/db/schema";
 import { formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
@@ -55,52 +54,77 @@ export default async function CategoryDetailPage({
         ← Semua kategori
       </Link>
 
-      {/* Category header, progress summary, and inline edit/delete drawer */}
-      <section className="card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-semibold tracking-tight">{category.name}</h1>
-            {category.description && (
-              <p className="mt-1 max-w-prose text-sm text-muted">{category.description}</p>
-            )}
-          </div>
-          <dl className="grid grid-cols-3 gap-6 text-right">
-            <Metric label="Selesai" value={`${doneCount}/${topics.length}`} />
-            <Metric label="Waktu" value={formatMinutes(totalMinutes)} />
-            <Metric label="Sesi" value={`${sessionCount}`} />
-          </dl>
-        </div>
-
-        {topics.length > 0 && (
-          <div className="mt-4">
-            <div className="mb-1 flex justify-between text-xs text-muted">
-              <span>Progres kategori</span>
-              <span className="num text-accent">{percentDone}%</span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-line">
-              <div className="h-full rounded-full bg-accent" style={{ width: `${percentDone}%` }} />
-            </div>
-          </div>
+      {/* Category header, optional cover thumbnail, rich description, and inline edit/delete drawer */}
+      <section className="card overflow-hidden">
+        {category.thumbnailUrl && (
+          <a
+            href={category.thumbnailUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block border-b border-line bg-paper"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={category.thumbnailUrl}
+              alt={`Thumbnail ${category.name}`}
+              className="max-h-64 w-full object-cover"
+            />
+          </a>
         )}
 
-        <details className="group mt-4 border-t border-line pt-4">
-          <summary className="cursor-pointer list-none text-sm text-muted hover:text-ink">
-            <span className="group-open:hidden">✎ Edit kategori</span>
-            <span className="hidden group-open:inline">× Tutup edit</span>
-          </summary>
-          <div className="mt-4">
-            <CategoryForm
-              category={{ id: category.id, name: category.name, description: category.description }}
-            />
+        <div className="p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-2xl font-semibold tracking-tight">{category.name}</h1>
+              {category.description && (
+                <div className="mt-2 max-w-prose text-muted">
+                  <NoteContent html={category.description} />
+                </div>
+              )}
+            </div>
+            <dl className="grid grid-cols-3 gap-6 text-right">
+              <Metric label="Selesai" value={`${doneCount}/${topics.length}`} />
+              <Metric label="Waktu" value={formatMinutes(totalMinutes)} />
+              <Metric label="Sesi" value={`${sessionCount}`} />
+            </dl>
           </div>
-          <div className="mt-3 text-right">
-            <DeleteCategoryButton
-              variant="link"
-              goToList
-              category={{ id: category.id, name: category.name, topicCount: topics.length }}
-            />
-          </div>
-        </details>
+
+          {topics.length > 0 && (
+            <div className="mt-4">
+              <div className="mb-1 flex justify-between text-xs text-muted">
+                <span>Progres kategori</span>
+                <span className="num text-accent">{percentDone}%</span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-line">
+                <div className="h-full rounded-full bg-accent" style={{ width: `${percentDone}%` }} />
+              </div>
+            </div>
+          )}
+
+          <details className="group mt-4 border-t border-line pt-4">
+            <summary className="cursor-pointer list-none text-sm text-muted hover:text-ink">
+              <span className="group-open:hidden">✎ Edit kategori</span>
+              <span className="hidden group-open:inline">× Tutup edit</span>
+            </summary>
+            <div className="mt-4">
+              <CategoryForm
+                category={{
+                  id: category.id,
+                  name: category.name,
+                  description: category.description,
+                  thumbnailUrl: category.thumbnailUrl,
+                }}
+              />
+            </div>
+            <div className="mt-3 text-right">
+              <DeleteCategoryButton
+                variant="link"
+                goToList
+                category={{ id: category.id, name: category.name, topicCount: topics.length }}
+              />
+            </div>
+          </details>
+        </div>
       </section>
 
       {/* Topics inside this category */}
@@ -142,12 +166,7 @@ export default async function CategoryDetailPage({
       {/* Add topic pre-assigned to this category */}
       <section id="new-topic" className="card scroll-mt-20 p-5">
         <h2 className="mb-4 font-semibold">Tambah topik di “{category.name}”</h2>
-        <form action={createTopic} className="grid gap-3 sm:grid-cols-2">
-          <TopicFields categories={allCategories} defaultCategoryId={category.id} />
-          <div className="sm:col-span-2">
-            <SubmitButton>Simpan topik</SubmitButton>
-          </div>
-        </form>
+        <TopicForm categories={allCategories} defaultCategoryId={category.id} />
       </section>
     </div>
   );

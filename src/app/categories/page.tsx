@@ -4,6 +4,7 @@ import { DeleteCategoryButton } from "@/components/delete-category-button";
 import { EditCategoryButton } from "@/components/edit-category-button";
 import { formatDate, formatMinutes } from "@/lib/format";
 import { getCategoriesWithStats, getUncategorizedStats } from "@/lib/queries";
+import { noteToText } from "@/lib/sanitize";
 import { requirePageUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -39,57 +40,82 @@ export default async function CategoriesPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           {categoryList.map((c) => {
             const percentDone = c.topicCount ? Math.round((c.doneCount / c.topicCount) * 100) : 0;
+            // Strip rich-text HTML tags for the compact 2-line card preview.
+            const preview = noteToText(c.description);
             return (
-              <article key={c.id} className="card flex flex-col justify-between p-5 transition hover:border-accent/50">
-                <div className="flex items-start justify-between gap-2">
-                  <Link href={`/categories/${c.id}`} className="group min-w-0 flex-1">
-                    <h2 className="truncate text-base font-semibold group-hover:text-accent">
-                      {c.name}
-                    </h2>
-                    {c.description && (
-                      <p className="mt-1 line-clamp-2 text-xs text-muted">{c.description}</p>
-                    )}
+              <article
+                key={c.id}
+                className="card flex flex-col justify-between overflow-hidden transition hover:border-accent/50"
+              >
+                {c.thumbnailUrl && (
+                  <Link href={`/categories/${c.id}`} className="block border-b border-line bg-paper">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={c.thumbnailUrl}
+                      alt={`Thumbnail ${c.name}`}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-36 w-full object-cover"
+                    />
                   </Link>
-                  {/* Keep edit/delete controls outside the Link so clicking actions never triggers navigation. */}
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <EditCategoryButton
-                      category={{ id: c.id, name: c.name, description: c.description }}
-                    />
-                    <DeleteCategoryButton
-                      category={{ id: c.id, name: c.name, topicCount: c.topicCount }}
-                    />
-                  </div>
-                </div>
+                )}
 
-                <Link href={`/categories/${c.id}`} className="mt-4 block space-y-2.5">
-                  <div>
-                    <div className="mb-1 flex items-baseline justify-between text-xs">
-                      <span className="text-muted">
-                        {c.topicCount > 0
-                          ? `${c.doneCount}/${c.topicCount} topik selesai`
-                          : "Belum ada topik"}
-                      </span>
-                      {c.topicCount > 0 && <span className="num text-accent">{percentDone}%</span>}
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-line">
-                      <div
-                        className="h-full rounded-full bg-accent transition-all"
-                        style={{ width: `${percentDone}%` }}
+                <div className="flex flex-1 flex-col justify-between p-5">
+                  <div className="flex items-start justify-between gap-2">
+                    <Link href={`/categories/${c.id}`} className="group min-w-0 flex-1">
+                      <h2 className="truncate text-base font-semibold group-hover:text-accent">
+                        {c.name}
+                      </h2>
+                      {preview && (
+                        <p className="mt-1 line-clamp-2 text-xs text-muted">{preview}</p>
+                      )}
+                    </Link>
+                    {/* Keep edit/delete controls outside the Link so clicking actions never triggers navigation. */}
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <EditCategoryButton
+                        category={{
+                          id: c.id,
+                          name: c.name,
+                          description: c.description,
+                          thumbnailUrl: c.thumbnailUrl,
+                        }}
+                      />
+                      <DeleteCategoryButton
+                        category={{ id: c.id, name: c.name, topicCount: c.topicCount }}
                       />
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                    {c.inProgressCount > 0 && (
-                      <span className="text-warm">{c.inProgressCount} sedang dipelajari</span>
-                    )}
-                    <span className="num">{formatMinutes(c.totalMinutes)}</span>
-                    <span>{c.sessionCount} sesi</span>
-                    {c.lastStudied && (
-                      <span>terakhir {formatDate(c.lastStudied, { year: undefined })}</span>
-                    )}
-                  </div>
-                </Link>
+                  <Link href={`/categories/${c.id}`} className="mt-4 block space-y-2.5">
+                    <div>
+                      <div className="mb-1 flex items-baseline justify-between text-xs">
+                        <span className="text-muted">
+                          {c.topicCount > 0
+                            ? `${c.doneCount}/${c.topicCount} topik selesai`
+                            : "Belum ada topik"}
+                        </span>
+                        {c.topicCount > 0 && <span className="num text-accent">{percentDone}%</span>}
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-line">
+                        <div
+                          className="h-full rounded-full bg-accent transition-all"
+                          style={{ width: `${percentDone}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                      {c.inProgressCount > 0 && (
+                        <span className="text-warm">{c.inProgressCount} sedang dipelajari</span>
+                      )}
+                      <span className="num">{formatMinutes(c.totalMinutes)}</span>
+                      <span>{c.sessionCount} sesi</span>
+                      {c.lastStudied && (
+                        <span>terakhir {formatDate(c.lastStudied, { year: undefined })}</span>
+                      )}
+                    </div>
+                  </Link>
+                </div>
               </article>
             );
           })}

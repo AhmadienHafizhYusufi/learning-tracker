@@ -60,6 +60,7 @@ export async function getTopicsWithStats(
     .select({
       id: topics.id,
       title: topics.title,
+      thumbnailUrl: topics.thumbnailUrl,
       categoryId: topics.categoryId,
       // Read the live category name from `categories` so renames propagate everywhere immediately.
       category: categories.name,
@@ -108,6 +109,7 @@ export async function getCategoriesWithStats(userId: number) {
       id: categories.id,
       name: categories.name,
       description: categories.description,
+      thumbnailUrl: categories.thumbnailUrl,
       createdAt: categories.createdAt,
       updatedAt: categories.updatedAt,
       ...categoryAggregates,
@@ -311,6 +313,7 @@ export async function getPublicTopic(publicId: string) {
       userId: topics.userId,
       title: topics.title,
       description: topics.description,
+      thumbnailUrl: topics.thumbnailUrl,
       // Join `categories` so renamed or deleted categories reflect on shared pages automatically.
       category: categories.name,
       status: topics.status,

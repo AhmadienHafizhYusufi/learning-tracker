@@ -1,7 +1,5 @@
 import Link from "next/link";
-import { createTopic } from "@/app/actions";
-import { SubmitButton } from "@/components/form-controls";
-import { TopicFields } from "@/components/topic-fields";
+import { TopicForm } from "@/components/topic-form";
 import { TopicList } from "@/components/topic-list";
 import { topicStatus, type TopicStatus } from "@/db/schema";
 import { formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
@@ -102,12 +100,7 @@ export default async function UncategorizedTopicsPage({
 
       <section id="new-topic" className="card scroll-mt-20 p-5">
         <h2 className="mb-4 font-semibold">Tambah topik baru</h2>
-        <form action={createTopic} className="grid gap-3 sm:grid-cols-2">
-          <TopicFields categories={allCategories} defaultCategoryId={null} />
-          <div className="sm:col-span-2">
-            <SubmitButton>Simpan topik</SubmitButton>
-          </div>
-        </form>
+        <TopicForm categories={allCategories} defaultCategoryId={null} />
       </section>
     </div>
   );

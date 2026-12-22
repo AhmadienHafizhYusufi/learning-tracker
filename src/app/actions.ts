@@ -16,7 +16,8 @@ import {
   topicStatus,
 } from "@/db/schema";
 import { todayISO } from "@/lib/format";
-import { deleteUnusedImages, extractImageUrls } from "@/lib/image-cleanup";
+import { collectRecordImageUrls, deleteUnusedImages, extractImageUrls } from "@/lib/image-cleanup";
+import { imageOwner, isAllowedImageSrc } from "@/lib/note-image";
 import { sanitizeNote } from "@/lib/sanitize";
 import { getUserId } from "@/auth";
 
@@ -57,13 +58,6 @@ async function findOwnedCategory(userId: number, categoryId: number) {
   return row ?? null;
 }
 
-const optionalText = z
-  .string()
-  .trim()
-  .transform((v) => (v === "" ? null : v))
-  .nullable()
-  .optional();
-
 const id = z.coerce.number().int().positive();
 
 // Accepts an empty select option (""), null, or undefined as "no category" (null),
@@ -71,6 +65,29 @@ const id = z.coerce.number().int().positive();
 const optionalId = z
   .union([z.literal(""), z.undefined(), z.null(), id])
   .transform((v) => (typeof v === "number" ? v : null));
+
+// Matches `sessionSchema.note` so rich text descriptions with code blocks, tables,
+// and inline images have the same payload budget across sessions, categories, and topics.
+const richDescription = z.string().max(100_000, "Deskripsi terlalu panjang").optional();
+
+const rawThumbnail = z.string().max(500).optional();
+
+/**
+ * Validate that an optional thumbnail URL is either blank or points to an uploaded image
+ * stored in app-managed storage and owned by `userId`. Prevents hotlinking external URLs
+ * and stops a user from referencing another user's uploaded files.
+ */
+function validateThumbnailUrl(
+  userId: number,
+  raw: string | null | undefined,
+): { ok: true; url: string | null } | { ok: false; error: string } {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return { ok: true, url: null };
+  if (!isAllowedImageSrc(trimmed) || imageOwner(trimmed) !== userId) {
+    return { ok: false, error: "URL thumbnail tidak valid" };
+  }
+  return { ok: true, url: trimmed };
+}
 
 function parse<T extends z.ZodType>(schema: T, formData: FormData): z.infer<T> {
   const result = schema.safeParse(Object.fromEntries(formData));
@@ -129,13 +146,8 @@ const categorySchema = z.object({
     .trim()
     .min(1, "Nama kategori wajib diisi")
     .max(100, "Nama kategori maksimal 100 karakter"),
-  description: z
-    .string()
-    .trim()
-    .max(500, "Deskripsi maksimal 500 karakter")
-    .transform((v) => (v === "" ? null : v))
-    .nullable()
-    .optional(),
+  description: richDescription,
+  thumbnailUrl: rawThumbnail,
 });
 
 /**
@@ -148,7 +160,10 @@ export async function createCategory(formData: FormData): Promise<ActionResult> 
   const parsed = categorySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const { name, description } = parsed.data;
+  const { name, description, thumbnailUrl } = parsed.data;
+  const thumb = validateThumbnailUrl(userId, thumbnailUrl);
+  if (!thumb.ok) return thumb;
+
   // Enforce case-insensitive uniqueness per user so "Frontend" and "frontend" cannot coexist.
   const [duplicate] = await db
     .select({ id: categories.id })
@@ -157,7 +172,12 @@ export async function createCategory(formData: FormData): Promise<ActionResult> 
   if (duplicate) return { ok: false, error: "Kategori dengan nama ini sudah ada" };
 
   try {
-    await db.insert(categories).values({ userId, name, description: description ?? null });
+    await db.insert(categories).values({
+      userId,
+      name,
+      description: description ? sanitizeNote(description) : null,
+      thumbnailUrl: thumb.url,
+    });
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: false, error: "Kategori dengan nama ini sudah ada" };
     throw err;
@@ -168,16 +188,19 @@ export async function createCategory(formData: FormData): Promise<ActionResult> 
 }
 
 /**
- * Rename or update the description of an existing category owned by the signed-in user.
- * Synchronizes the legacy `topics.category` column inside the same transaction so any
- * external SQL inspection stays consistent with `categories.name`.
+ * Rename or update the description/thumbnail of an existing category owned by the signed-in user.
+ * Captures previous image URLs before the update so replaced thumbnails or removed inline
+ * description images are cleaned up asynchronously after the response is sent.
  */
 export async function updateCategory(formData: FormData): Promise<ActionResult> {
   const userId = await requireUser();
   const parsed = categorySchema.extend({ id }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const { id: categoryId, name, description } = parsed.data;
+  const { id: categoryId, name, description, thumbnailUrl } = parsed.data;
+  const thumb = validateThumbnailUrl(userId, thumbnailUrl);
+  if (!thumb.ok) return thumb;
+
   // Check duplicates against other categories owned by the same user, allowing casing-only edits on self.
   const [duplicate] = await db
     .select({ id: categories.id })
@@ -191,11 +214,22 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
     );
   if (duplicate) return { ok: false, error: "Kategori dengan nama ini sudah ada" };
 
+  const [previous] = await db
+    .select({ thumbnailUrl: categories.thumbnailUrl, description: categories.description })
+    .from(categories)
+    .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
+  if (!previous) return { ok: false, error: "Kategori tidak ditemukan" };
+
   try {
     const updated = await db.transaction(async (tx) => {
       const rows = await tx
         .update(categories)
-        .set({ name, description: description ?? null, updatedAt: new Date() })
+        .set({
+          name,
+          description: description ? sanitizeNote(description) : null,
+          thumbnailUrl: thumb.url,
+          updatedAt: new Date(),
+        })
         .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
         .returning({ id: categories.id });
       if (!rows.length) return false;
@@ -212,6 +246,7 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
     throw err;
   }
 
+  cleanupImagesLater(userId, collectRecordImageUrls(previous));
   refresh();
   return { ok: true };
 }
@@ -219,7 +254,8 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
 /**
  * Delete a category owned by the signed-in user without deleting its topics.
  * The `topics.category_id` FK uses ON DELETE SET NULL, so assigned topics safely move
- * into "Tanpa kategori"; we also clear the legacy `topics.category` column inside the transaction.
+ * into "Tanpa kategori"; we also clear the legacy `topics.category` column and clean up
+ * any thumbnail or inline description images that are no longer referenced elsewhere.
  */
 export async function deleteCategory(categoryId: number, goToList = false): Promise<ActionResult> {
   const userId = await requireUser();
@@ -235,11 +271,16 @@ export async function deleteCategory(categoryId: number, goToList = false): Prom
     return tx
       .delete(categories)
       .where(and(eq(categories.id, parsed.data), eq(categories.userId, userId)))
-      .returning({ id: categories.id });
+      .returning({
+        id: categories.id,
+        thumbnailUrl: categories.thumbnailUrl,
+        description: categories.description,
+      });
   });
 
   if (!deleted.length) return { ok: false, error: "Kategori tidak ditemukan atau sudah dihapus" };
 
+  cleanupImagesLater(userId, collectRecordImageUrls(deleted[0]));
   refresh();
   if (goToList) redirect("/categories");
   return { ok: true };
@@ -250,18 +291,29 @@ export async function deleteCategory(categoryId: number, goToList = false): Prom
 const topicSchema = z.object({
   title: z.string().trim().min(1, "Judul topik wajib diisi").max(200),
   categoryId: optionalId,
-  description: optionalText,
+  description: richDescription,
+  thumbnailUrl: rawThumbnail,
   status: z.enum(topicStatus.enumValues).default("todo"),
 });
 
-export async function createTopic(formData: FormData) {
+/**
+ * Create a new topic owned by the signed-in user with optional thumbnail and rich-text description.
+ * Returns ActionResult on validation/ownership errors so TopicForm can show inline feedback;
+ * redirects to the newly created topic page on success.
+ */
+export async function createTopic(formData: FormData): Promise<ActionResult> {
   const userId = await requireUser();
-  const { categoryId, ...data } = parse(topicSchema, formData);
+  const parsed = topicSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { categoryId, description, thumbnailUrl, ...data } = parsed.data;
+
+  const thumb = validateThumbnailUrl(userId, thumbnailUrl);
+  if (!thumb.ok) return thumb;
 
   // Verify category ownership before linking so a forged form cannot attach another user's category.
   const ownedCategory = categoryId !== null ? await findOwnedCategory(userId, categoryId) : null;
   if (categoryId !== null && !ownedCategory) {
-    throw new Error("Kategori tidak ditemukan");
+    return { ok: false, error: "Kategori tidak ditemukan" };
   }
 
   const [row] = await db
@@ -271,6 +323,8 @@ export async function createTopic(formData: FormData) {
       userId,
       categoryId: ownedCategory?.id ?? null,
       category: ownedCategory?.name ?? null,
+      description: description ? sanitizeNote(description) : null,
+      thumbnailUrl: thumb.url,
       completedAt: data.status === "done" ? new Date() : null,
     })
     .returning({ id: topics.id });
@@ -278,14 +332,29 @@ export async function createTopic(formData: FormData) {
   redirect(`/topics/${row.id}`);
 }
 
-export async function updateTopic(formData: FormData) {
+/**
+ * Update a topic owned by the signed-in user, sanitizing rich-text description HTML,
+ * validating thumbnail ownership, and cleaning up any replaced/removed images afterwards.
+ */
+export async function updateTopic(formData: FormData): Promise<ActionResult> {
   const userId = await requireUser();
-  const { id: topicId, categoryId, ...data } = parse(topicSchema.extend({ id }), formData);
+  const parsed = topicSchema.extend({ id }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { id: topicId, categoryId, description, thumbnailUrl, ...data } = parsed.data;
+
+  const thumb = validateThumbnailUrl(userId, thumbnailUrl);
+  if (!thumb.ok) return thumb;
 
   const ownedCategory = categoryId !== null ? await findOwnedCategory(userId, categoryId) : null;
   if (categoryId !== null && !ownedCategory) {
-    throw new Error("Kategori tidak ditemukan");
+    return { ok: false, error: "Kategori tidak ditemukan" };
   }
+
+  const [previous] = await db
+    .select({ thumbnailUrl: topics.thumbnailUrl, description: topics.description })
+    .from(topics)
+    .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+  if (!previous) return { ok: false, error: "Topik tidak ditemukan" };
 
   await db
     .update(topics)
@@ -293,11 +362,16 @@ export async function updateTopic(formData: FormData) {
       ...data,
       categoryId: ownedCategory?.id ?? null,
       category: ownedCategory?.name ?? null,
+      description: description ? sanitizeNote(description) : null,
+      thumbnailUrl: thumb.url,
       updatedAt: new Date(),
       completedAt: data.status === "done" ? new Date() : null,
     })
     .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+
+  cleanupImagesLater(userId, collectRecordImageUrls(previous));
   refresh(topicId);
+  return { ok: true };
 }
 
 export async function setTopicStatus(formData: FormData) {
@@ -356,10 +430,15 @@ export async function deleteTopic(topicId: number, goToList = false): Promise<Ac
   const deleted = await db
     .delete(topics)
     .where(and(eq(topics.id, parsed.data), eq(topics.userId, userId)))
-    .returning({ id: topics.id, categoryId: topics.categoryId });
+    .returning({
+      id: topics.id,
+      categoryId: topics.categoryId,
+      thumbnailUrl: topics.thumbnailUrl,
+      description: topics.description,
+    });
   if (!deleted.length) return { ok: false, error: "Topik tidak ditemukan atau sudah dihapus" };
 
-  cleanupImagesLater(userId, images);
+  cleanupImagesLater(userId, [...images, ...collectRecordImageUrls(deleted[0])]);
   refresh();
   if (goToList) {
     const dest = deleted[0].categoryId ? `/categories/${deleted[0].categoryId}` : "/categories";

@@ -2,11 +2,13 @@
 
 import { useId, useRef, useState, useTransition } from "react";
 import { createCategory, updateCategory } from "@/app/actions";
+import { RichTextEditor, type RichTextEditorHandle } from "./rich-text-editor";
+import { ThumbnailPicker, type ThumbnailPickerHandle } from "./thumbnail-picker";
 
 /**
- * Reusable form for creating or editing a learning category.
- * Uses a client transition so server validation and duplicate-name errors are rendered
- * inline instead of escalating to the route error boundary.
+ * Reusable form for creating or editing a learning category with an optional thumbnail
+ * and the same RichTextEditor used for study sessions.
+ * Blocks submission while any thumbnail or inline editor image is still uploading.
  */
 export function CategoryForm({
   category,
@@ -14,21 +16,28 @@ export function CategoryForm({
   onSuccess,
   onCancel,
 }: {
-  category?: { id: number; name: string; description: string | null };
+  category?: { id: number; name: string; description: string | null; thumbnailUrl: string | null };
   submitLabel?: string;
   onSuccess?: () => void;
   onCancel?: () => void;
 }) {
   const isEdit = Boolean(category);
   const formRef = useRef<HTMLFormElement>(null);
+  const thumbRef = useRef<ThumbnailPickerHandle>(null);
+  const editorRef = useRef<RichTextEditorHandle>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
   const nameId = useId();
-  const descId = useId();
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // Guard against saving before async image uploads finish writing URLs to hidden inputs.
+    if (thumbRef.current?.isUploading() || editorRef.current?.isUploading()) {
+      setError("Tunggu sampai upload gambar selesai.");
+      return;
+    }
+
     setError(null);
     setSaved(false);
     const formData = new FormData(e.currentTarget);
@@ -41,8 +50,13 @@ export function CategoryForm({
           return;
         }
         // Reset inputs only on creation so users can add multiple categories consecutively.
-        if (!isEdit) formRef.current?.reset();
-        else setSaved(true);
+        if (!isEdit) {
+          formRef.current?.reset();
+          thumbRef.current?.clear();
+          editorRef.current?.clear();
+        } else {
+          setSaved(true);
+        }
         onSuccess?.();
       } catch {
         setError(isEdit ? "Gagal menyimpan kategori. Coba lagi." : "Gagal membuat kategori. Coba lagi.");
@@ -67,18 +81,16 @@ export function CategoryForm({
           className="input"
         />
       </div>
+
+      <ThumbnailPicker ref={thumbRef} initialUrl={category?.thumbnailUrl} />
+
       <div>
-        <label className="label" htmlFor={descId}>
-          Deskripsi
-        </label>
-        <textarea
-          id={descId}
+        <span className="label">Deskripsi</span>
+        <RichTextEditor
+          ref={editorRef}
           name="description"
-          rows={2}
-          maxLength={500}
-          defaultValue={category?.description ?? ""}
-          placeholder="Catatan singkat cakupan kategori ini (opsional)"
-          className="input resize-y"
+          initialContent={category?.description ?? ""}
+          placeholder="Ringkasan atau catatan cakupan kategori ini (opsional). Mendukung format teks, kode, tabel, dan gambar."
         />
       </div>
 

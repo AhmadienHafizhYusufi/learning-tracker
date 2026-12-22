@@ -14,7 +14,8 @@ const STATUS_SELECT: Record<TopicStatus, string> = {
 
 /**
  * Shared topic list card used by category detail pages, the uncategorized page,
- * and the direct `/topics` listing. Each row supports inline status changes and deletion.
+ * and the direct `/topics` listing. Each row displays an optional thumbnail alongside
+ * study stats and inline status/delete controls.
  */
 export function TopicList({
   topics,
@@ -33,28 +34,40 @@ export function TopicList({
     <ul className="card divide-y divide-line">
       {topics.map((t) => (
         <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
-          <Link href={`/topics/${t.id}`} className="group min-w-0 flex-1 basis-60">
-            <span className="flex items-center gap-2">
-              <span className="font-medium group-hover:text-accent">{t.title}</span>
-              {t.isPublic && (
-                <span
-                  title="Bisa dilihat orang lain lewat link"
-                  className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent"
-                >
-                  Publik
-                </span>
-              )}
-            </span>
-            <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
-              {showCategory && t.category && <span>{t.category}</span>}
-              <span className="num">{formatMinutes(t.totalMinutes)}</span>
-              <span>{t.sessionCount} sesi</span>
-              {t.resourceCount > 0 && (
-                <span>
-                  {t.resourceDone}/{t.resourceCount} resource
-                </span>
-              )}
-              {t.lastStudied && <span>terakhir {formatDate(t.lastStudied, { year: undefined })}</span>}
+          <Link href={`/topics/${t.id}`} className="group flex min-w-0 flex-1 basis-60 items-center gap-3">
+            {t.thumbnailUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={t.thumbnailUrl}
+                alt={`Thumbnail ${t.title}`}
+                loading="lazy"
+                decoding="async"
+                className="h-12 w-16 shrink-0 rounded-md border border-line bg-paper object-cover"
+              />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span className="truncate font-medium group-hover:text-accent">{t.title}</span>
+                {t.isPublic && (
+                  <span
+                    title="Bisa dilihat orang lain lewat link"
+                    className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent"
+                  >
+                    Publik
+                  </span>
+                )}
+              </span>
+              <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
+                {showCategory && t.category && <span>{t.category}</span>}
+                <span className="num">{formatMinutes(t.totalMinutes)}</span>
+                <span>{t.sessionCount} sesi</span>
+                {t.resourceCount > 0 && (
+                  <span>
+                    {t.resourceDone}/{t.resourceCount} resource
+                  </span>
+                )}
+                {t.lastStudied && <span>terakhir {formatDate(t.lastStudied, { year: undefined })}</span>}
+              </span>
             </span>
           </Link>
           <div className="flex items-center gap-2">

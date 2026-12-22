@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { topic, sessions } = data;
   const author = topic.ownerName ?? topic.ownerLogin;
   const description =
-    topic.description?.trim() ||
+    noteToText(topic.description)?.slice(0, 160) ||
     sessions.map((s) => s.title ?? noteToText(s.note)).find(Boolean)?.slice(0, 160) ||
     `Catatan belajar ${author} di Learning Tracker.`;
   const title = `${topic.title} — catatan belajar ${author}`;
@@ -78,24 +78,45 @@ export default async function PublicTopicPage({ params }: Props) {
           </div>
         )}
 
-        <header id="topik" className="card p-5 sm:p-6">
-          <div className="flex items-center gap-2.5 text-sm text-muted">
-            {topic.ownerImage && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={topic.ownerImage} alt="" className="size-7 rounded-full border border-line" />
-            )}
-            <span>
-              Catatan belajar <span className="font-medium text-ink">{author}</span>
-            </span>
-            {topic.category && (
-              <>
-                <span aria-hidden>·</span>
-                <span>{topic.category}</span>
-              </>
+        <header id="topik" className="card overflow-hidden">
+          {topic.thumbnailUrl && (
+            <a
+              href={topic.thumbnailUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block border-b border-line bg-paper"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={topic.thumbnailUrl}
+                alt={`Thumbnail ${topic.title}`}
+                className="max-h-64 w-full object-cover"
+              />
+            </a>
+          )}
+          <div className="p-5 sm:p-6">
+            <div className="flex items-center gap-2.5 text-sm text-muted">
+              {topic.ownerImage && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={topic.ownerImage} alt="" className="size-7 rounded-full border border-line" />
+              )}
+              <span>
+                Catatan belajar <span className="font-medium text-ink">{author}</span>
+              </span>
+              {topic.category && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>{topic.category}</span>
+                </>
+              )}
+            </div>
+            <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{topic.title}</h1>
+            {topic.description && (
+              <div className="mt-2 max-w-prose text-muted">
+                <NoteContent html={topic.description} />
+              </div>
             )}
           </div>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{topic.title}</h1>
-          {topic.description && <p className="mt-2 max-w-prose text-muted">{topic.description}</p>}
         </header>
 
         {sessions.length ? (

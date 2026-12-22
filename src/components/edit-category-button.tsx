@@ -4,13 +4,13 @@ import { useId, useRef, useState } from "react";
 import { CategoryForm } from "./category-form";
 
 /**
- * Icon button on category cards that opens a native `<dialog>` to rename or update
- * a category without leaving the `/categories` overview page.
+ * Icon button on category cards that opens a native `<dialog>` to edit a category's
+ * name, thumbnail, and rich-text description without leaving the `/categories` page.
  */
 export function EditCategoryButton({
   category,
 }: {
-  category: { id: number; name: string; description: string | null };
+  category: { id: number; name: string; description: string | null; thumbnailUrl: string | null };
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   // Incrementing `openSeq` remounts CategoryForm on every open so discarded edits never linger.
@@ -45,7 +45,7 @@ export function EditCategoryButton({
           // Clicking the backdrop outside the dialog card dismisses it.
           if (e.target === e.currentTarget) close();
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-line bg-card p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
+        className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-line bg-card p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
       >
         <div className="p-5">
           <h2 id={titleId} className="mb-4 font-semibold">
