@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   date,
   index,
@@ -44,26 +46,36 @@ const ownerColumn = () =>
     .references(() => users.id, { onDelete: "cascade" });
 
 /**
- * User-managed learning categories (e.g., "Frontend", "Backend", "System Design").
- * Each user owns an independent set of categories; the composite unique index on
- * (user_id, name) prevents duplicate names for the same user while allowing
- * different users to share the same category name.
+ * User-managed learning categories and subcategories (e.g., "Frontend" -> "React").
+ * - `parentId` forms a user-scoped tree; ON DELETE SET NULL ensures deleting a parent
+ *   never cascades and destroys child categories or topics.
+ * - `position` stores manual drag-and-drop order among siblings (smaller = higher).
+ * - Two partial unique indexes enforce sibling name uniqueness (separately for root
+ *   categories where `parent_id IS NULL` and subcategories where `parent_id IS NOT NULL`),
+ *   allowing different parent categories to share the same subcategory name (e.g. "Dasar").
  */
 export const categories = pgTable("categories", {
   id: serial("id").primaryKey(),
   userId: ownerColumn(),
+  parentId: integer("parent_id").references((): AnyPgColumn => categories.id, { onDelete: "set null" }),
   name: text("name").notNull(),
   // Optional sanitized HTML from RichTextEditor (or legacy plain text).
   description: text("description"),
-  // Optional cover/thumbnail image stored in app-managed upload storage (/api/upload).
+  // Optional free-sized image stored in app-managed upload storage (/api/upload).
   thumbnailUrl: text("thumbnail_url"),
+  // Manual vertical order among sibling categories with the same parentId (smaller = higher).
+  position: integer("position").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("categories_user_id_idx").on(t.userId),
-  // Use a unique index rather than a table-level unique constraint so `drizzle-kit push`
-  // can evolve the schema without prompting to truncate existing rows.
-  uniqueIndex("categories_user_name_idx").on(t.userId, t.name),
+  index("categories_parent_id_idx").on(t.parentId),
+  uniqueIndex("categories_user_root_name_idx")
+    .on(t.userId, t.name)
+    .where(sql`${t.parentId} is null`),
+  uniqueIndex("categories_user_parent_name_idx")
+    .on(t.userId, t.parentId, t.name)
+    .where(sql`${t.parentId} is not null`),
 ]);
 
 /** Topik / materi yang sedang dipelajari */

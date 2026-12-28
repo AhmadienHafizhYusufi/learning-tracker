@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CategoryForm } from "@/components/category-form";
+import { CreateCategoryButton } from "@/components/create-category-button";
 import { CreateTopicButton } from "@/components/create-topic-button";
 import { DeleteCategoryButton } from "@/components/delete-category-button";
 import { NoteContent } from "@/components/note-content";
+import { SortableCategoryList } from "@/components/sortable-category-list";
 import { TopicList } from "@/components/topic-list";
 import { topicStatus, type TopicStatus } from "@/db/schema";
 import { formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
-import { getCategories, getCategoryDetail } from "@/lib/queries";
+import { getCategoryDetail } from "@/lib/queries";
 import { requirePageUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -30,14 +32,17 @@ export default async function CategoryDetailPage({
 
   const userId = await requirePageUser();
   // Categories belonging to another user return null -> 404, matching `/topics/[id]` isolation.
-  const [data, allCategories] = await Promise.all([
-    getCategoryDetail(userId, categoryId),
-    getCategories(userId),
-  ]);
+  const data = await getCategoryDetail(userId, categoryId);
   if (!data) notFound();
 
-  const { category, topics, totalMinutes, sessionCount, doneCount } = data;
-  const percentDone = topics.length ? Math.round((doneCount / topics.length) * 100) : 0;
+  const { category, ancestors, subcategories, topics, allCategories } = data;
+  const percentDone = category.topicCount
+    ? Math.round((category.doneCount / category.topicCount) * 100)
+    : 0;
+
+  // Exclude this category and all of its descendants from parent options to prevent cycles.
+  const excluded = new Set(category.excludedParentIds);
+  const editParentOptions = allCategories.filter((opt) => !excluded.has(opt.id));
 
   const filtered = topics
     .filter((t) => !status || t.status === status)
@@ -50,11 +55,24 @@ export default async function CategoryDetailPage({
 
   return (
     <div className="space-y-6">
-      <Link href="/categories" className="inline-block text-sm text-muted hover:text-ink">
-        ← Semua kategori
-      </Link>
+      {/* Clickable breadcrumb hierarchy: Semua kategori / Parent / ... / Current */}
+      <nav aria-label="Breadcrumb kategori" className="flex flex-wrap items-center gap-1.5 text-sm text-muted">
+        <Link href="/categories" className="hover:text-ink">
+          Semua kategori
+        </Link>
+        {ancestors.map((a) => (
+          <span key={a.id} className="inline-flex items-center gap-1.5">
+            <span aria-hidden>/</span>
+            <Link href={`/categories/${a.id}`} className="hover:text-ink">
+              {a.name}
+            </Link>
+          </span>
+        ))}
+        <span aria-hidden>/</span>
+        <span className="font-medium text-ink">{category.name}</span>
+      </nav>
 
-      {/* Category header, optional cover thumbnail, rich description, and inline edit/delete drawer */}
+      {/* Category header, optional free-sized image, rich description, and inline edit/delete drawer */}
       <section className="card overflow-hidden">
         {category.thumbnailUrl && (
           <a
@@ -84,16 +102,19 @@ export default async function CategoryDetailPage({
               )}
             </div>
             <dl className="grid grid-cols-3 gap-6 text-right">
-              <Metric label="Selesai" value={`${doneCount}/${topics.length}`} />
-              <Metric label="Waktu" value={formatMinutes(totalMinutes)} />
-              <Metric label="Sesi" value={`${sessionCount}`} />
+              <Metric label="Selesai" value={`${category.doneCount}/${category.topicCount}`} />
+              <Metric label="Waktu" value={formatMinutes(category.totalMinutes)} />
+              <Metric label="Sesi" value={`${category.sessionCount}`} />
             </dl>
           </div>
 
-          {topics.length > 0 && (
+          {category.topicCount > 0 && (
             <div className="mt-4">
               <div className="mb-1 flex justify-between text-xs text-muted">
-                <span>Progres kategori</span>
+                <span>
+                  Progres kategori
+                  {category.subcategoryCount > 0 && " (termasuk sub kategori)"}
+                </span>
                 <span className="num text-accent">{percentDone}%</span>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-line">
@@ -111,25 +132,61 @@ export default async function CategoryDetailPage({
               <CategoryForm
                 category={{
                   id: category.id,
+                  parentId: category.parentId,
                   name: category.name,
                   description: category.description,
                   thumbnailUrl: category.thumbnailUrl,
                 }}
+                parentOptions={editParentOptions}
               />
             </div>
             <div className="mt-3 text-right">
               <DeleteCategoryButton
                 variant="link"
                 goToList
-                category={{ id: category.id, name: category.name, topicCount: topics.length }}
+                category={{
+                  id: category.id,
+                  name: category.name,
+                  topicCount: category.directTopicCount,
+                  subcategoryCount: category.subcategoryCount,
+                }}
               />
             </div>
           </details>
         </div>
       </section>
 
-      {/* Topics inside this category */}
-      <div className="space-y-4">
+      {/* Subcategories inside this category (sortable vertically) */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">
+            Sub kategori
+            {subcategories.length > 0 && (
+              <span className="num ml-2 text-sm font-normal text-muted">({subcategories.length})</span>
+            )}
+          </h2>
+          <CreateCategoryButton
+            parentOptions={allCategories}
+            defaultParentId={category.id}
+            parentName={category.name}
+          />
+        </div>
+
+        {subcategories.length > 0 ? (
+          <SortableCategoryList
+            parentId={category.id}
+            categories={subcategories}
+            allCategories={allCategories}
+          />
+        ) : (
+          <p className="rounded-lg border border-dashed border-line px-4 py-3 text-sm text-muted">
+            Belum ada sub kategori di dalam “{category.name}”.
+          </p>
+        )}
+      </section>
+
+      {/* Direct topics inside this category */}
+      <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Topik di kategori ini</h2>
           <CreateTopicButton
@@ -164,7 +221,7 @@ export default async function CategoryDetailPage({
               : "Belum ada topik di kategori ini. Klik tombol + Topik baru untuk menambahkan."
           }
         />
-      </div>
+      </section>
     </div>
   );
 }

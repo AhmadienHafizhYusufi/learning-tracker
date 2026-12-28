@@ -5,16 +5,16 @@ import { deleteCategory } from "@/app/actions";
 
 /**
  * Delete category button + confirmation dialog.
- * Explicitly reassures the user that deleting a category keeps all topics intact
- * (they simply become uncategorized via FK ON DELETE SET NULL).
- * `goToList` is used on `/categories/[id]` so the server redirects back to `/categories`.
+ * Explicitly reassures the user that deleting a category keeps all topics and subcategories
+ * intact: direct topics move to "Tanpa kategori", and child subcategories move up one level.
+ * `goToList` is used on `/categories/[id]` so the server redirects back to the parent or `/categories`.
  */
 export function DeleteCategoryButton({
   category,
   variant = "icon",
   goToList = false,
 }: {
-  category: { id: number; name: string; topicCount: number };
+  category: { id: number; name: string; topicCount: number; subcategoryCount?: number };
   variant?: "icon" | "link";
   goToList?: boolean;
 }) {
@@ -51,6 +51,8 @@ export function DeleteCategoryButton({
       dialogRef.current?.close();
     });
   }
+
+  const subCount = category.subcategoryCount ?? 0;
 
   return (
     <>
@@ -97,13 +99,22 @@ export function DeleteCategoryButton({
                   Kategori <strong className="font-medium break-words text-ink">“{category.name}”</strong> akan
                   dihapus.
                 </p>
-                {category.topicCount > 0 ? (
+                {category.topicCount > 0 && (
                   <p>
-                    {category.topicCount} topik di dalamnya <strong className="font-medium text-ink">tidak</strong>{" "}
-                    ikut terhapus — semuanya akan dipindahkan ke <em>Tanpa kategori</em>.
+                    {category.topicCount} topik langsung di dalamnya{" "}
+                    <strong className="font-medium text-ink">tidak</strong> ikut terhapus — semuanya akan
+                    dipindahkan ke <em>Tanpa kategori</em>.
                   </p>
-                ) : (
-                  <p>Kategori ini belum memiliki topik.</p>
+                )}
+                {subCount > 0 && (
+                  <p>
+                    {subCount} sub kategori di dalamnya{" "}
+                    <strong className="font-medium text-ink">tidak</strong> ikut terhapus — semuanya akan
+                    naik satu tingkat.
+                  </p>
+                )}
+                {category.topicCount === 0 && subCount === 0 && (
+                  <p>Kategori ini belum memiliki topik atau sub kategori.</p>
                 )}
               </div>
             </div>

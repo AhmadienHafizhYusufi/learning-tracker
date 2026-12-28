@@ -89,7 +89,7 @@ export default async function TopicsPage({
               categoryId === c.id ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:text-ink"
             }`}
           >
-            {c.name}
+            {c.pathLabel}
           </Link>
         ))}
       </div>

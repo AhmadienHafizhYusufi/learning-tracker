@@ -16,7 +16,7 @@ import { TableOfContents, type TocItem } from "@/components/table-of-contents";
 import { TopicForm } from "@/components/topic-form";
 import { extractNoteHeadings, headingId } from "@/lib/headings";
 import { formatMinutes, hostOf, RESOURCE_LABEL, safeHref } from "@/lib/format";
-import { getCategories, getTopic } from "@/lib/queries";
+import { getTopic } from "@/lib/queries";
 import { requirePageUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -28,9 +28,18 @@ export default async function TopicDetailPage({ params }: { params: Promise<{ id
 
   const userId = await requirePageUser();
   // Topik milik user lain → 404 (sama seperti topik yang tidak ada)
-  const [data, categories] = await Promise.all([getTopic(userId, topicId), getCategories(userId)]);
+  const data = await getTopic(userId, topicId);
   if (!data) notFound();
-  const { topic, sessions, unattachedResources, resourceCount, resourceDone, totalMinutes } = data;
+  const {
+    topic,
+    categoryCrumbs,
+    categories,
+    sessions,
+    unattachedResources,
+    resourceCount,
+    resourceDone,
+    totalMinutes,
+  } = data;
 
   // Daftar isi: Topik → Log sesi belajar → tiap sesi → H1 di catatan sesi itu
   const toc: TocItem[] = [
@@ -51,12 +60,28 @@ export default async function TopicDetailPage({ params }: { params: Promise<{ id
       </aside>
 
     <div className="space-y-6 pb-16">
-      <Link
-        href={topic.categoryId ? `/categories/${topic.categoryId}` : "/categories/uncategorized"}
-        className="inline-block text-sm text-muted hover:text-ink"
-      >
-        ← {topic.category ?? "Tanpa kategori"}
-      </Link>
+      <nav aria-label="Breadcrumb topik" className="flex flex-wrap items-center gap-1.5 text-sm text-muted">
+        <Link href="/categories" className="hover:text-ink">
+          Semua kategori
+        </Link>
+        {categoryCrumbs.length > 0 ? (
+          categoryCrumbs.map((c) => (
+            <span key={c.id} className="inline-flex items-center gap-1.5">
+              <span aria-hidden>/</span>
+              <Link href={`/categories/${c.id}`} className="hover:text-ink">
+                {c.name}
+              </Link>
+            </span>
+          ))
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden>/</span>
+            <Link href="/categories/uncategorized" className="hover:text-ink">
+              Tanpa kategori
+            </Link>
+          </span>
+        )}
+      </nav>
 
       {/* Header */}
       <section id="topik" className="card overflow-hidden">

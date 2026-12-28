@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
@@ -146,40 +146,93 @@ const categorySchema = z.object({
     .trim()
     .min(1, "Nama kategori wajib diisi")
     .max(100, "Nama kategori maksimal 100 karakter"),
+  parentId: optionalId,
   description: richDescription,
   thumbnailUrl: rawThumbnail,
 });
 
+/** Match categories that belong to the same sibling group (`parent_id IS NULL` or `parent_id = ?`). */
+function parentCondition(parentId: number | null) {
+  return parentId === null ? isNull(categories.parentId) : eq(categories.parentId, parentId);
+}
+
 /**
- * Create a new category owned by the signed-in user.
- * Returns ActionResult instead of throwing so client forms can render inline validation
- * and duplicate-name errors without triggering the route error boundary.
+ * Verify that assigning `candidateParentId` as the parent of `categoryId` will not create
+ * a cycle (e.g. A -> B -> A) by walking up the user's category ancestor chain.
+ */
+async function wouldCreateCategoryCycle(
+  userId: number,
+  categoryId: number,
+  candidateParentId: number,
+): Promise<boolean> {
+  if (candidateParentId === categoryId) return true;
+  const rows = await db
+    .select({ id: categories.id, parentId: categories.parentId })
+    .from(categories)
+    .where(eq(categories.userId, userId));
+  const parentById = new Map(rows.map((r) => [r.id, r.parentId]));
+  const seen = new Set<number>([categoryId]);
+  let cur: number | null = candidateParentId;
+  while (cur !== null) {
+    if (seen.has(cur)) return true;
+    seen.add(cur);
+    cur = parentById.get(cur) ?? null;
+  }
+  return false;
+}
+
+/**
+ * Create a new category or subcategory owned by the signed-in user.
+ * Appends the new category at the bottom of its sibling group (`max(position) + 1`) and
+ * returns ActionResult so client forms render validation errors inline.
  */
 export async function createCategory(formData: FormData): Promise<ActionResult> {
   const userId = await requireUser();
   const parsed = categorySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const { name, description, thumbnailUrl } = parsed.data;
+  const { name, parentId, description, thumbnailUrl } = parsed.data;
   const thumb = validateThumbnailUrl(userId, thumbnailUrl);
   if (!thumb.ok) return thumb;
 
-  // Enforce case-insensitive uniqueness per user so "Frontend" and "frontend" cannot coexist.
+  if (parentId !== null) {
+    const ownedParent = await findOwnedCategory(userId, parentId);
+    if (!ownedParent) return { ok: false, error: "Kategori induk tidak ditemukan" };
+  }
+
+  // Enforce case-insensitive uniqueness among siblings under the same parent category.
   const [duplicate] = await db
     .select({ id: categories.id })
     .from(categories)
-    .where(and(eq(categories.userId, userId), sql`lower(${categories.name}) = lower(${name})`));
-  if (duplicate) return { ok: false, error: "Kategori dengan nama ini sudah ada" };
+    .where(
+      and(
+        eq(categories.userId, userId),
+        parentCondition(parentId),
+        sql`lower(${categories.name}) = lower(${name})`,
+      ),
+    );
+  if (duplicate) return { ok: false, error: "Kategori dengan nama ini sudah ada di tingkat yang sama" };
 
   try {
-    await db.insert(categories).values({
-      userId,
-      name,
-      description: description ? sanitizeNote(description) : null,
-      thumbnailUrl: thumb.url,
+    await db.transaction(async (tx) => {
+      const [{ maxPos }] = await tx
+        .select({ maxPos: sql<number>`coalesce(max(${categories.position}), -1)`.mapWith(Number) })
+        .from(categories)
+        .where(and(eq(categories.userId, userId), parentCondition(parentId)));
+
+      await tx.insert(categories).values({
+        userId,
+        parentId,
+        name,
+        description: description ? sanitizeNote(description) : null,
+        thumbnailUrl: thumb.url,
+        position: maxPos + 1,
+      });
     });
   } catch (err) {
-    if (isUniqueViolation(err)) return { ok: false, error: "Kategori dengan nama ini sudah ada" };
+    if (isUniqueViolation(err)) {
+      return { ok: false, error: "Kategori dengan nama ini sudah ada di tingkat yang sama" };
+    }
     throw err;
   }
 
@@ -188,46 +241,74 @@ export async function createCategory(formData: FormData): Promise<ActionResult> 
 }
 
 /**
- * Rename or update the description/thumbnail of an existing category owned by the signed-in user.
- * Captures previous image URLs before the update so replaced thumbnails or removed inline
- * description images are cleaned up asynchronously after the response is sent.
+ * Rename or update the parent/description/thumbnail of an existing category owned by the user.
+ * Prevents cycles when reparenting, appends to the end of the new sibling group if `parentId`
+ * changed, and cleans up replaced/removed images asynchronously.
  */
 export async function updateCategory(formData: FormData): Promise<ActionResult> {
   const userId = await requireUser();
   const parsed = categorySchema.extend({ id }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const { id: categoryId, name, description, thumbnailUrl } = parsed.data;
+  const { id: categoryId, parentId, name, description, thumbnailUrl } = parsed.data;
   const thumb = validateThumbnailUrl(userId, thumbnailUrl);
   if (!thumb.ok) return thumb;
 
-  // Check duplicates against other categories owned by the same user, allowing casing-only edits on self.
+  if (parentId !== null) {
+    const ownedParent = await findOwnedCategory(userId, parentId);
+    if (!ownedParent) return { ok: false, error: "Kategori induk tidak ditemukan" };
+    if (await wouldCreateCategoryCycle(userId, categoryId, parentId)) {
+      return {
+        ok: false,
+        error: "Kategori induk tidak valid (tidak boleh memilih kategori ini sendiri atau sub kategorinya)",
+      };
+    }
+  }
+
+  // Check duplicates against other siblings under the target parent, allowing casing-only edits on self.
   const [duplicate] = await db
     .select({ id: categories.id })
     .from(categories)
     .where(
       and(
         eq(categories.userId, userId),
+        parentCondition(parentId),
         ne(categories.id, categoryId),
         sql`lower(${categories.name}) = lower(${name})`,
       ),
     );
-  if (duplicate) return { ok: false, error: "Kategori dengan nama ini sudah ada" };
+  if (duplicate) return { ok: false, error: "Kategori dengan nama ini sudah ada di tingkat yang sama" };
 
   const [previous] = await db
-    .select({ thumbnailUrl: categories.thumbnailUrl, description: categories.description })
+    .select({
+      parentId: categories.parentId,
+      thumbnailUrl: categories.thumbnailUrl,
+      description: categories.description,
+    })
     .from(categories)
     .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
   if (!previous) return { ok: false, error: "Kategori tidak ditemukan" };
 
   try {
     const updated = await db.transaction(async (tx) => {
+      let nextPosition: number | undefined;
+      if (previous.parentId !== parentId) {
+        // When moving into a different parent, append cleanly after the new siblings.
+        const [{ maxPos }] = await tx
+          .select({ maxPos: sql<number>`coalesce(max(${categories.position}), -1)`.mapWith(Number) })
+          .from(categories)
+          .where(and(eq(categories.userId, userId), parentCondition(parentId)));
+        nextPosition = maxPos + 1;
+      }
+
       const rows = await tx
         .update(categories)
         .set({
+          parentId,
           name,
           description: description ? sanitizeNote(description) : null,
           thumbnailUrl: thumb.url,
+          ...(nextPosition !== undefined ? { position: nextPosition } : {}),
           updatedAt: new Date(),
         })
         .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
@@ -242,7 +323,9 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
     });
     if (!updated) return { ok: false, error: "Kategori tidak ditemukan" };
   } catch (err) {
-    if (isUniqueViolation(err)) return { ok: false, error: "Kategori dengan nama ini sudah ada" };
+    if (isUniqueViolation(err)) {
+      return { ok: false, error: "Kategori dengan nama ini sudah ada di tingkat yang sama" };
+    }
     throw err;
   }
 
@@ -252,10 +335,58 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
 }
 
 /**
- * Delete a category owned by the signed-in user without deleting its topics.
- * The `topics.category_id` FK uses ON DELETE SET NULL, so assigned topics safely move
- * into "Tanpa kategori"; we also clear the legacy `topics.category` column and clean up
- * any thumbnail or inline description images that are no longer referenced elsewhere.
+ * Persist manual vertical drag-and-drop order for a sibling group of categories.
+ * `parentId` is `null` for top-level categories on `/categories` or the parent category ID
+ * for subcategories on `/categories/[id]`.
+ */
+export async function reorderCategories(
+  parentId: number | null,
+  orderedIds: number[],
+): Promise<ActionResult> {
+  const userId = await requireUser();
+  const parsed = z
+    .object({
+      parentId: z.union([z.null(), id]),
+      orderedIds: z.array(id).min(1).max(1000),
+    })
+    .safeParse({ parentId, orderedIds });
+  if (!parsed.success) return { ok: false, error: "Data urutan kategori tidak valid" };
+
+  const ids = parsed.data.orderedIds;
+  if (new Set(ids).size !== ids.length) return { ok: false, error: "Data urutan kategori tidak valid" };
+
+  // Verify every ID belongs to this user AND sits in the exact target sibling group.
+  const owned = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(
+      and(
+        inArray(categories.id, ids),
+        eq(categories.userId, userId),
+        parentCondition(parsed.data.parentId),
+      ),
+    );
+  if (owned.length !== ids.length) return { ok: false, error: "Kategori tidak ditemukan" };
+
+  const cases = sql.join(
+    // Explicit ::int casts prevent Postgres from typing bound parameters as text in CASE branches.
+    ids.map((cid, i) => sql`when ${cid}::int then ${i}::int`),
+    sql` `,
+  );
+  await db
+    .update(categories)
+    .set({ position: sql`case ${categories.id} ${cases} end` })
+    .where(and(inArray(categories.id, ids), eq(categories.userId, userId)));
+
+  refresh();
+  return { ok: true };
+}
+
+/**
+ * Delete a category owned by the signed-in user without deleting its topics or subcategories.
+ * - Direct topics move to "Tanpa kategori" (FK ON DELETE SET NULL + clearing legacy label).
+ * - Direct child subcategories are promoted to the deleted category's parent (`targetParentId`),
+ *   disambiguating their name if a sibling with the same name already exists at the destination.
  */
 export async function deleteCategory(categoryId: number, goToList = false): Promise<ActionResult> {
   const userId = await requireUser();
@@ -263,26 +394,73 @@ export async function deleteCategory(categoryId: number, goToList = false): Prom
   if (!parsed.success) return { ok: false, error: "Kategori tidak valid" };
 
   const deleted = await db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({
+        id: categories.id,
+        name: categories.name,
+        parentId: categories.parentId,
+        thumbnailUrl: categories.thumbnailUrl,
+        description: categories.description,
+      })
+      .from(categories)
+      .where(and(eq(categories.id, parsed.data), eq(categories.userId, userId)));
+    if (!target) return null;
+
+    const children = await tx
+      .select({ id: categories.id, name: categories.name })
+      .from(categories)
+      .where(and(eq(categories.parentId, target.id), eq(categories.userId, userId)));
+
+    if (children.length > 0) {
+      // Collect existing names at the destination parent so promoted children never hit a unique violation.
+      const destSiblings = await tx
+        .select({ id: categories.id, name: categories.name, position: categories.position })
+        .from(categories)
+        .where(
+          and(
+            eq(categories.userId, userId),
+            parentCondition(target.parentId),
+            ne(categories.id, target.id),
+          ),
+        );
+      const takenNames = new Set(destSiblings.map((s) => s.name.toLowerCase()));
+      let nextPos = destSiblings.reduce((max, s) => Math.max(max, s.position), -1) + 1;
+
+      for (const child of children) {
+        let nextName = child.name;
+        if (takenNames.has(nextName.toLowerCase())) {
+          const base = `${child.name} (${target.name})`.slice(0, 96);
+          nextName = base;
+          let suffix = 2;
+          while (takenNames.has(nextName.toLowerCase())) {
+            nextName = `${base.slice(0, 92)} ${suffix++}`;
+          }
+        }
+        takenNames.add(nextName.toLowerCase());
+        await tx
+          .update(categories)
+          .set({ parentId: target.parentId, name: nextName, position: nextPos++, updatedAt: new Date() })
+          .where(and(eq(categories.id, child.id), eq(categories.userId, userId)));
+      }
+    }
+
     await tx
       .update(topics)
       .set({ category: null })
-      .where(and(eq(topics.categoryId, parsed.data), eq(topics.userId, userId)));
+      .where(and(eq(topics.categoryId, target.id), eq(topics.userId, userId)));
 
-    return tx
+    await tx
       .delete(categories)
-      .where(and(eq(categories.id, parsed.data), eq(categories.userId, userId)))
-      .returning({
-        id: categories.id,
-        thumbnailUrl: categories.thumbnailUrl,
-        description: categories.description,
-      });
+      .where(and(eq(categories.id, target.id), eq(categories.userId, userId)));
+
+    return target;
   });
 
-  if (!deleted.length) return { ok: false, error: "Kategori tidak ditemukan atau sudah dihapus" };
+  if (!deleted) return { ok: false, error: "Kategori tidak ditemukan atau sudah dihapus" };
 
-  cleanupImagesLater(userId, collectRecordImageUrls(deleted[0]));
+  cleanupImagesLater(userId, collectRecordImageUrls(deleted));
   refresh();
-  if (goToList) redirect("/categories");
+  if (goToList) redirect(deleted.parentId ? `/categories/${deleted.parentId}` : "/categories");
   return { ok: true };
 }
 

@@ -1,18 +1,28 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import type { CategoryOption } from "@/lib/queries";
 import { CategoryForm } from "./category-form";
 
 /**
  * Icon button on category cards that opens a native `<dialog>` to edit a category's
- * name, thumbnail, and rich-text description without leaving the `/categories` page.
+ * name, parent category, free-sized image, and rich-text description in place.
  */
 export function EditCategoryButton({
   category,
+  parentOptions = [],
 }: {
-  category: { id: number; name: string; description: string | null; thumbnailUrl: string | null };
+  category: {
+    id: number;
+    parentId: number | null;
+    name: string;
+    description: string | null;
+    thumbnailUrl: string | null;
+  };
+  parentOptions?: CategoryOption[];
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const backdropDownRef = useRef(false);
   // Incrementing `openSeq` remounts CategoryForm on every open so discarded edits never linger.
   const [openSeq, setOpenSeq] = useState(0);
   const titleId = useId();
@@ -41,19 +51,33 @@ export function EditCategoryButton({
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
+        onMouseDown={(e) => {
+          backdropDownRef.current = e.target === e.currentTarget;
+        }}
         onClick={(e) => {
-          // Clicking the backdrop outside the dialog card dismisses it.
-          if (e.target === e.currentTarget) close();
+          if (backdropDownRef.current && e.target === e.currentTarget) close();
+          backdropDownRef.current = false;
         }}
         className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-line bg-card p-0 text-ink shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
       >
         <div className="p-5">
-          <h2 id={titleId} className="mb-4 font-semibold">
-            Edit kategori
-          </h2>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 id={titleId} className="font-semibold">
+              Edit kategori
+            </h2>
+            <button
+              type="button"
+              onClick={close}
+              aria-label="Tutup dialog"
+              className="grid size-8 shrink-0 place-items-center rounded-md text-muted transition hover:bg-paper hover:text-ink"
+            >
+              ✕
+            </button>
+          </div>
           <CategoryForm
             key={`${category.id}-${openSeq}`}
             category={category}
+            parentOptions={parentOptions}
             onSuccess={close}
             onCancel={close}
           />

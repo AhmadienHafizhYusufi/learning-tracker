@@ -95,7 +95,7 @@ export function TopicForm({
           <option value="">Tanpa kategori</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name}
+              {c.pathLabel}
             </option>
           ))}
         </select>

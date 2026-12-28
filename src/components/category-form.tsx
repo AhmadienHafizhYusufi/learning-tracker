@@ -2,21 +2,33 @@
 
 import { useId, useRef, useState, useTransition } from "react";
 import { createCategory, updateCategory } from "@/app/actions";
+import type { CategoryOption } from "@/lib/queries";
 import { RichTextEditor, type RichTextEditorHandle } from "./rich-text-editor";
 import { ThumbnailPicker, type ThumbnailPickerHandle } from "./thumbnail-picker";
 
 /**
- * Reusable form for creating or editing a learning category with an optional thumbnail
- * and the same RichTextEditor used for study sessions.
- * Blocks submission while any thumbnail or inline editor image is still uploading.
+ * Reusable form for creating or editing a learning category (or subcategory) with an optional
+ * parent selector, free-sized image uploader, and the same RichTextEditor used for study sessions.
+ * Blocks submission while any image upload is still in flight.
  */
 export function CategoryForm({
   category,
+  parentOptions = [],
+  defaultParentId = null,
   submitLabel,
   onSuccess,
   onCancel,
 }: {
-  category?: { id: number; name: string; description: string | null; thumbnailUrl: string | null };
+  category?: {
+    id: number;
+    parentId: number | null;
+    name: string;
+    description: string | null;
+    thumbnailUrl: string | null;
+  };
+  /** Allowed parent category options (already excluding self and descendants when editing). */
+  parentOptions?: CategoryOption[];
+  defaultParentId?: number | null;
   submitLabel?: string;
   onSuccess?: () => void;
   onCancel?: () => void;
@@ -28,7 +40,9 @@ export function CategoryForm({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
-  const nameId = useId();
+  const uid = useId();
+
+  const initialParentId = category ? category.parentId : defaultParentId;
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -68,11 +82,11 @@ export function CategoryForm({
     <form ref={formRef} onSubmit={handleSubmit} className="grid gap-3">
       {category && <input type="hidden" name="id" value={category.id} />}
       <div>
-        <label className="label" htmlFor={nameId}>
+        <label className="label" htmlFor={`${uid}-name`}>
           Nama kategori
         </label>
         <input
-          id={nameId}
+          id={`${uid}-name`}
           name="name"
           required
           maxLength={100}
@@ -81,6 +95,27 @@ export function CategoryForm({
           className="input"
         />
       </div>
+
+      {parentOptions.length > 0 && (
+        <div>
+          <label className="label" htmlFor={`${uid}-parentId`}>
+            Kategori induk (opsional)
+          </label>
+          <select
+            id={`${uid}-parentId`}
+            name="parentId"
+            defaultValue={initialParentId !== null ? String(initialParentId) : ""}
+            className="input"
+          >
+            <option value="">Tidak ada (kategori utama)</option>
+            {parentOptions.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.pathLabel}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <ThumbnailPicker ref={thumbRef} initialUrl={category?.thumbnailUrl} variant="free" />
 
