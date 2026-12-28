@@ -76,9 +76,10 @@ try {
       ON "categories" USING btree ("user_id", "parent_id", "name")
       WHERE "parent_id" IS NOT NULL`;
 
-    // 2. Add `category_id` and `thumbnail_url` columns + nullable FK (ON DELETE SET NULL) + index on `topics`.
+    // 2. Add `category_id`, `thumbnail_url`, and `position` columns + nullable FK (ON DELETE SET NULL) + index on `topics`.
     await tx`ALTER TABLE "topics" ADD COLUMN IF NOT EXISTS "category_id" integer`;
     await tx`ALTER TABLE "topics" ADD COLUMN IF NOT EXISTS "thumbnail_url" text`;
+    await tx`ALTER TABLE "topics" ADD COLUMN IF NOT EXISTS "position" integer DEFAULT 0 NOT NULL`;
 
     const topicCatFk = "topics_category_id_categories_id_fk";
     const [topicCatFkExists] = await tx`SELECT 1 FROM pg_constraint WHERE conname = ${topicCatFk}`;

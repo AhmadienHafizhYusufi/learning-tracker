@@ -93,6 +93,8 @@ export const topics = pgTable("topics", {
   // Legacy free-text column kept nullable so `db:push` never drops historical values
   // before `db:migrate-categories` backfills `categories` and `topics.category_id`.
   category: text("category"),
+  // Manual vertical order among topics within the same category (smaller = higher).
+  position: integer("position").notNull().default(0),
   status: topicStatus("status").notNull().default("todo"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

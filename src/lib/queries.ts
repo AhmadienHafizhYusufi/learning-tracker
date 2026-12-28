@@ -308,6 +308,7 @@ export async function getTopicsWithStats(
       categoryId: topics.categoryId,
       // Read the live category name from `categories` so renames propagate everywhere immediately.
       category: categories.name,
+      position: topics.position,
       status: topics.status,
       isPublic: topics.isPublic,
       updatedAt: topics.updatedAt,
@@ -322,7 +323,8 @@ export async function getTopicsWithStats(
         categoryCondition,
       ),
     )
-    .orderBy(desc(topics.updatedAt));
+    // Respect manual drag-and-drop position inside a category first, then newest updated.
+    .orderBy(asc(topics.position), desc(topics.updatedAt), asc(topics.id));
 }
 
 export type TopicWithStats = Awaited<ReturnType<typeof getTopicsWithStats>>[number];

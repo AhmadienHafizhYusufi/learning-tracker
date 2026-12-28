@@ -7,7 +7,7 @@ import { CreateTopicButton } from "@/components/create-topic-button";
 import { DeleteCategoryButton } from "@/components/delete-category-button";
 import { NoteContent } from "@/components/note-content";
 import { SortableCategoryList } from "@/components/sortable-category-list";
-import { TopicList } from "@/components/topic-list";
+import { SortableTopicList } from "@/components/sortable-topic-list";
 import { topicStatus, type TopicStatus } from "@/db/schema";
 import { formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
 import { getCategoryDetail } from "@/lib/queries";
@@ -45,9 +45,8 @@ export default async function CategoryDetailPage({
   const excluded = new Set(category.excludedParentIds);
   const editParentOptions = allCategories.filter((opt) => !excluded.has(opt.id));
 
-  const filtered = topics
-    .filter((t) => !status || t.status === status)
-    .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status));
+  // Preserve manual `position ASC` order from the database instead of re-sorting by status.
+  const filtered = topics.filter((t) => !status || t.status === status);
 
   const countBy = (s?: TopicStatus) =>
     s ? topics.filter((t) => t.status === s).length : topics.length;
@@ -223,9 +222,11 @@ export default async function CategoryDetailPage({
           })}
         </div>
 
-        <TopicList
+        <SortableTopicList
+          categoryId={category.id}
           topics={filtered}
           categories={allCategories}
+          reorderEnabled={!status}
           emptyMessage={
             topics.length
               ? "Tidak ada topik dengan filter status ini."

@@ -474,8 +474,14 @@ const topicSchema = z.object({
   status: z.enum(topicStatus.enumValues).default("todo"),
 });
 
+/** Match topics belonging to the same category bucket (`category_id IS NULL` or `category_id = ?`). */
+function topicCategoryCondition(categoryId: number | null) {
+  return categoryId === null ? isNull(topics.categoryId) : eq(topics.categoryId, categoryId);
+}
+
 /**
  * Create a new topic owned by the signed-in user with optional thumbnail and rich-text description.
+ * Appends the new topic at the bottom of its destination category (`max(position) + 1`).
  * Returns ActionResult on validation/ownership errors so TopicForm can show inline feedback;
  * redirects to the newly created topic page on success.
  */
@@ -494,25 +500,37 @@ export async function createTopic(formData: FormData): Promise<ActionResult> {
     return { ok: false, error: "Kategori tidak ditemukan" };
   }
 
-  const [row] = await db
-    .insert(topics)
-    .values({
-      ...data,
-      userId,
-      categoryId: ownedCategory?.id ?? null,
-      category: ownedCategory?.name ?? null,
-      description: description ? sanitizeNote(description) : null,
-      thumbnailUrl: thumb.url,
-      completedAt: data.status === "done" ? new Date() : null,
-    })
-    .returning({ id: topics.id });
+  const targetCategoryId = ownedCategory?.id ?? null;
+  const row = await db.transaction(async (tx) => {
+    const [{ maxPos }] = await tx
+      .select({ maxPos: sql<number>`coalesce(max(${topics.position}), -1)`.mapWith(Number) })
+      .from(topics)
+      .where(and(eq(topics.userId, userId), topicCategoryCondition(targetCategoryId)));
+
+    const [inserted] = await tx
+      .insert(topics)
+      .values({
+        ...data,
+        userId,
+        categoryId: targetCategoryId,
+        category: ownedCategory?.name ?? null,
+        position: maxPos + 1,
+        description: description ? sanitizeNote(description) : null,
+        thumbnailUrl: thumb.url,
+        completedAt: data.status === "done" ? new Date() : null,
+      })
+      .returning({ id: topics.id });
+    return inserted;
+  });
+
   refresh();
   redirect(`/topics/${row.id}`);
 }
 
 /**
  * Update a topic owned by the signed-in user, sanitizing rich-text description HTML,
- * validating thumbnail ownership, and cleaning up any replaced/removed images afterwards.
+ * validating thumbnail ownership, appending to the end of the destination category if
+ * `categoryId` changed, and cleaning up any replaced/removed images afterwards.
  */
 export async function updateTopic(formData: FormData): Promise<ActionResult> {
   const userId = await requireUser();
@@ -529,23 +547,41 @@ export async function updateTopic(formData: FormData): Promise<ActionResult> {
   }
 
   const [previous] = await db
-    .select({ thumbnailUrl: topics.thumbnailUrl, description: topics.description })
+    .select({
+      categoryId: topics.categoryId,
+      thumbnailUrl: topics.thumbnailUrl,
+      description: topics.description,
+    })
     .from(topics)
     .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
   if (!previous) return { ok: false, error: "Topik tidak ditemukan" };
 
-  await db
-    .update(topics)
-    .set({
-      ...data,
-      categoryId: ownedCategory?.id ?? null,
-      category: ownedCategory?.name ?? null,
-      description: description ? sanitizeNote(description) : null,
-      thumbnailUrl: thumb.url,
-      updatedAt: new Date(),
-      completedAt: data.status === "done" ? new Date() : null,
-    })
-    .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+  const targetCategoryId = ownedCategory?.id ?? null;
+  await db.transaction(async (tx) => {
+    let nextPosition: number | undefined;
+    if (previous.categoryId !== targetCategoryId) {
+      // Moving into another category appends after its existing topics rather than colliding at 0.
+      const [{ maxPos }] = await tx
+        .select({ maxPos: sql<number>`coalesce(max(${topics.position}), -1)`.mapWith(Number) })
+        .from(topics)
+        .where(and(eq(topics.userId, userId), topicCategoryCondition(targetCategoryId)));
+      nextPosition = maxPos + 1;
+    }
+
+    await tx
+      .update(topics)
+      .set({
+        ...data,
+        categoryId: targetCategoryId,
+        category: ownedCategory?.name ?? null,
+        ...(nextPosition !== undefined ? { position: nextPosition } : {}),
+        description: description ? sanitizeNote(description) : null,
+        thumbnailUrl: thumb.url,
+        updatedAt: new Date(),
+        completedAt: data.status === "done" ? new Date() : null,
+      })
+      .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+  });
 
   cleanupImagesLater(userId, collectRecordImageUrls(previous));
   refresh(topicId);
@@ -567,8 +603,8 @@ export async function setTopicStatus(formData: FormData) {
 
 /**
  * Move a single topic directly into a target category/subcategory (or "Tanpa kategori" when blank).
- * Used by the inline category selector in `TopicList`; verifies ownership of both the topic
- * and the destination category before updating.
+ * Used by the inline category selector in `TopicList` / `SortableTopicList`; verifies ownership
+ * of both the topic and the destination category and appends the topic at the bottom of the target.
  */
 export async function setTopicCategory(formData: FormData) {
   const userId = await requireUser();
@@ -582,20 +618,35 @@ export async function setTopicCategory(formData: FormData) {
     throw new Error("Kategori tidak ditemukan");
   }
 
-  await db
-    .update(topics)
-    .set({
-      categoryId: ownedCategory?.id ?? null,
-      category: ownedCategory?.name ?? null,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+  const targetCategoryId = ownedCategory?.id ?? null;
+  await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ categoryId: topics.categoryId })
+      .from(topics)
+      .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+    if (!existing || existing.categoryId === targetCategoryId) return;
+
+    const [{ maxPos }] = await tx
+      .select({ maxPos: sql<number>`coalesce(max(${topics.position}), -1)`.mapWith(Number) })
+      .from(topics)
+      .where(and(eq(topics.userId, userId), topicCategoryCondition(targetCategoryId)));
+
+    await tx
+      .update(topics)
+      .set({
+        categoryId: targetCategoryId,
+        category: ownedCategory?.name ?? null,
+        position: maxPos + 1,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+  });
   refresh(topicId);
 }
 
 /**
  * Bulk-assign one or more existing topics owned by the user into a target category or subcategory.
- * Used by the "Pilih topik" checklist modal on `/categories/[id]`.
+ * Appends each moved topic sequentially after the destination category's current maximum position.
  */
 export async function assignTopicsToCategory(
   categoryId: number,
@@ -614,20 +665,87 @@ export async function assignTopicsToCategory(
   if (!ownedCategory) return { ok: false, error: "Kategori tidak ditemukan" };
 
   const uniqueIds = [...new Set(parsed.data.topicIds)];
-  const updated = await db
-    .update(topics)
-    .set({
-      categoryId: ownedCategory.id,
-      category: ownedCategory.name,
-      updatedAt: new Date(),
-    })
-    .where(and(inArray(topics.id, uniqueIds), eq(topics.userId, userId)))
-    .returning({ id: topics.id });
+  const updatedIds = await db.transaction(async (tx) => {
+    const ownedTopics = await tx
+      .select({ id: topics.id })
+      .from(topics)
+      .where(and(inArray(topics.id, uniqueIds), eq(topics.userId, userId)));
+    if (!ownedTopics.length) return [];
 
-  if (!updated.length) return { ok: false, error: "Topik tidak ditemukan" };
+    const [{ maxPos }] = await tx
+      .select({ maxPos: sql<number>`coalesce(max(${topics.position}), -1)`.mapWith(Number) })
+      .from(topics)
+      .where(and(eq(topics.userId, userId), eq(topics.categoryId, ownedCategory.id)));
+
+    const idsToMove = ownedTopics.map((r) => r.id);
+    const posCases = sql.join(
+      idsToMove.map((tid, i) => sql`when ${tid}::int then ${maxPos + 1 + i}::int`),
+      sql` `,
+    );
+    await tx
+      .update(topics)
+      .set({
+        categoryId: ownedCategory.id,
+        category: ownedCategory.name,
+        position: sql`case ${topics.id} ${posCases} end`,
+        updatedAt: new Date(),
+      })
+      .where(and(inArray(topics.id, idsToMove), eq(topics.userId, userId)));
+
+    return idsToMove;
+  });
+
+  if (!updatedIds.length) return { ok: false, error: "Topik tidak ditemukan" };
 
   refresh();
-  for (const row of updated) revalidatePath(`/topics/${row.id}`);
+  for (const tid of updatedIds) revalidatePath(`/topics/${tid}`);
+  return { ok: true };
+}
+
+/**
+ * Persist manual vertical drag-and-drop order for topics inside a category/subcategory
+ * (or inside "Tanpa kategori" when `categoryId` is `null`).
+ */
+export async function reorderTopics(
+  categoryId: number | null,
+  orderedIds: number[],
+): Promise<ActionResult> {
+  const userId = await requireUser();
+  const parsed = z
+    .object({
+      categoryId: z.union([z.null(), id]),
+      orderedIds: z.array(id).min(1).max(1000),
+    })
+    .safeParse({ categoryId, orderedIds });
+  if (!parsed.success) return { ok: false, error: "Data urutan topik tidak valid" };
+
+  const ids = parsed.data.orderedIds;
+  if (new Set(ids).size !== ids.length) return { ok: false, error: "Data urutan topik tidak valid" };
+
+  // Verify every ID belongs to this user AND sits in the exact target category bucket.
+  const owned = await db
+    .select({ id: topics.id })
+    .from(topics)
+    .where(
+      and(
+        inArray(topics.id, ids),
+        eq(topics.userId, userId),
+        topicCategoryCondition(parsed.data.categoryId),
+      ),
+    );
+  if (owned.length !== ids.length) return { ok: false, error: "Topik tidak ditemukan" };
+
+  const cases = sql.join(
+    // Explicit ::int casts prevent Postgres from typing bound parameters as text in CASE branches.
+    ids.map((tid, i) => sql`when ${tid}::int then ${i}::int`),
+    sql` `,
+  );
+  await db
+    .update(topics)
+    .set({ position: sql`case ${topics.id} ${cases} end` })
+    .where(and(inArray(topics.id, ids), eq(topics.userId, userId)));
+
+  refresh();
   return { ok: true };
 }
 
