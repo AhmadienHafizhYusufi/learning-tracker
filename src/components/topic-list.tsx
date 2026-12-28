@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { setTopicStatus } from "@/app/actions";
+import { setTopicCategory, setTopicStatus } from "@/app/actions";
 import type { TopicStatus } from "@/db/schema";
 import { DeleteTopicButton } from "@/components/delete-topic-button";
 import { AutoSubmitSelect } from "@/components/form-controls";
 import { formatDate, formatMinutes, STATUS_LABEL, STATUS_ORDER } from "@/lib/format";
-import type { TopicWithStats } from "@/lib/queries";
+import type { CategoryOption, TopicWithStats } from "@/lib/queries";
 
 const STATUS_SELECT: Record<TopicStatus, string> = {
   todo: "bg-line/70 text-muted",
@@ -15,20 +15,28 @@ const STATUS_SELECT: Record<TopicStatus, string> = {
 /**
  * Shared topic list card used by category detail pages, the uncategorized page,
  * and the direct `/topics` listing. Each row displays an optional thumbnail alongside
- * study stats and inline status/delete controls.
+ * study stats, an inline category/subcategory move selector, status selector, and delete button.
  */
 export function TopicList({
   topics,
+  categories = [],
   showCategory = false,
   emptyMessage,
 }: {
   topics: TopicWithStats[];
+  /** When supplied, renders an inline dropdown on every row to move the topic to any category or subcategory. */
+  categories?: CategoryOption[];
   showCategory?: boolean;
   emptyMessage: string;
 }) {
   if (!topics.length) {
     return <div className="card p-8 text-center text-sm text-muted">{emptyMessage}</div>;
   }
+
+  const categoryOptions = [
+    { value: "", label: "Tanpa kategori" },
+    ...categories.map((c) => ({ value: String(c.id), label: c.pathLabel })),
+  ];
 
   return (
     <ul className="card divide-y divide-line">
@@ -70,10 +78,24 @@ export function TopicList({
               </span>
             </span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {categories.length > 0 && (
+              <form action={setTopicCategory}>
+                <input type="hidden" name="id" value={t.id} />
+                <AutoSubmitSelect
+                  key={`cat-${t.id}-${t.categoryId ?? "none"}`}
+                  name="categoryId"
+                  ariaLabel={`Pindahkan kategori ${t.title}`}
+                  defaultValue={t.categoryId !== null ? String(t.categoryId) : ""}
+                  className="max-w-44 cursor-pointer truncate rounded-full border border-line bg-paper py-1 pr-6 pl-2.5 text-xs text-muted outline-none transition hover:text-ink focus:border-accent focus:ring-2 focus:ring-accent/20"
+                  options={categoryOptions}
+                />
+              </form>
+            )}
             <form action={setTopicStatus}>
               <input type="hidden" name="id" value={t.id} />
               <AutoSubmitSelect
+                key={`status-${t.id}-${t.status}`}
                 name="status"
                 ariaLabel={`Ubah status ${t.title}`}
                 defaultValue={t.status}

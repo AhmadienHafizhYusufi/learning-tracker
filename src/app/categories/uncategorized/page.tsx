@@ -97,6 +97,7 @@ export default async function UncategorizedTopicsPage({
 
         <TopicList
           topics={filtered}
+          categories={allCategories}
           emptyMessage={
             topics.length
               ? "Tidak ada topik dengan filter status ini."

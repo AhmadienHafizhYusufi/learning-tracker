@@ -566,6 +566,72 @@ export async function setTopicStatus(formData: FormData) {
 }
 
 /**
+ * Move a single topic directly into a target category/subcategory (or "Tanpa kategori" when blank).
+ * Used by the inline category selector in `TopicList`; verifies ownership of both the topic
+ * and the destination category before updating.
+ */
+export async function setTopicCategory(formData: FormData) {
+  const userId = await requireUser();
+  const { id: topicId, categoryId } = parse(
+    z.object({ id, categoryId: optionalId }),
+    formData,
+  );
+
+  const ownedCategory = categoryId !== null ? await findOwnedCategory(userId, categoryId) : null;
+  if (categoryId !== null && !ownedCategory) {
+    throw new Error("Kategori tidak ditemukan");
+  }
+
+  await db
+    .update(topics)
+    .set({
+      categoryId: ownedCategory?.id ?? null,
+      category: ownedCategory?.name ?? null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+  refresh(topicId);
+}
+
+/**
+ * Bulk-assign one or more existing topics owned by the user into a target category or subcategory.
+ * Used by the "Pilih topik" checklist modal on `/categories/[id]`.
+ */
+export async function assignTopicsToCategory(
+  categoryId: number,
+  topicIds: number[],
+): Promise<ActionResult> {
+  const userId = await requireUser();
+  const parsed = z
+    .object({
+      categoryId: id,
+      topicIds: z.array(id).min(1, "Pilih minimal satu topik").max(500),
+    })
+    .safeParse({ categoryId, topicIds });
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+
+  const ownedCategory = await findOwnedCategory(userId, parsed.data.categoryId);
+  if (!ownedCategory) return { ok: false, error: "Kategori tidak ditemukan" };
+
+  const uniqueIds = [...new Set(parsed.data.topicIds)];
+  const updated = await db
+    .update(topics)
+    .set({
+      categoryId: ownedCategory.id,
+      category: ownedCategory.name,
+      updatedAt: new Date(),
+    })
+    .where(and(inArray(topics.id, uniqueIds), eq(topics.userId, userId)))
+    .returning({ id: topics.id });
+
+  if (!updated.length) return { ok: false, error: "Topik tidak ditemukan" };
+
+  refresh();
+  for (const row of updated) revalidatePath(`/topics/${row.id}`);
+  return { ok: true };
+}
+
+/**
  * Nyalakan/matikan halaman publik read-only sebuah topik (/p/<publicId>).
  * publicId dibuat sekali saat pertama dinyalakan, lalu dipakai terus.
  */

@@ -96,6 +96,7 @@ export default async function TopicsPage({
 
       <TopicList
         topics={filtered}
+        categories={categories}
         showCategory
         emptyMessage={
           all.length ? "Tidak ada topik dengan filter ini." : "Belum ada topik. Tambahkan topik pertamamu di bawah."

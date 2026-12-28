@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   categories,
@@ -392,15 +392,40 @@ export async function getUncategorizedStats(userId: number) {
   };
 }
 
+export type AssignableTopic = {
+  id: number;
+  title: string;
+  status: TopicStatus;
+  categoryId: number | null;
+  /** Full hierarchical path of the topic's current category, or null if uncategorized. */
+  categoryPath: string | null;
+};
+
 /**
  * Fetch a single category owned by `userId` together with its breadcrumb ancestors,
- * direct subcategories (with rolled-up stats), direct topics, and rolled-up header totals.
+ * direct subcategories (with rolled-up stats), direct topics, and existing topics from
+ * other categories / uncategorized that can be bulk-assigned into this category.
  * Returns `null` when the category does not exist or belongs to another user.
  */
 export async function getCategoryDetail(userId: number, categoryId: number) {
-  const [tree, directTopics] = await Promise.all([
+  const [tree, directTopics, otherTopics] = await Promise.all([
     loadCategoryTree(userId),
     getTopicsWithStats(userId, { categoryId }),
+    db
+      .select({
+        id: topics.id,
+        title: topics.title,
+        status: topics.status,
+        categoryId: topics.categoryId,
+      })
+      .from(topics)
+      .where(
+        and(
+          eq(topics.userId, userId),
+          or(isNull(topics.categoryId), ne(topics.categoryId, categoryId)),
+        ),
+      )
+      .orderBy(asc(topics.title)),
   ]);
 
   const rawCategory = tree.byId.get(categoryId);
@@ -409,12 +434,22 @@ export async function getCategoryDetail(userId: number, categoryId: number) {
   const category = tree.toCategoryWithStats(rawCategory);
   const ancestors = tree.getAncestors(categoryId);
   const subcategories = (tree.childrenOf.get(categoryId) ?? []).map(tree.toCategoryWithStats);
+  const pathByCatId = new Map(tree.options.map((o) => [o.id, o.pathLabel]));
+
+  // Put uncategorized topics first so users can quickly organize loose topics into this category.
+  const assignableTopics: AssignableTopic[] = otherTopics
+    .map((t) => ({
+      ...t,
+      categoryPath: t.categoryId !== null ? (pathByCatId.get(t.categoryId) ?? null) : null,
+    }))
+    .sort((a, b) => Number(a.categoryId !== null) - Number(b.categoryId !== null));
 
   return {
     category,
     ancestors,
     subcategories,
     topics: directTopics,
+    assignableTopics,
     allCategories: tree.options,
   };
 }

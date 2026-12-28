@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AssignTopicsButton } from "@/components/assign-topics-button";
 import { CategoryForm } from "@/components/category-form";
 import { CreateCategoryButton } from "@/components/create-category-button";
 import { CreateTopicButton } from "@/components/create-topic-button";
@@ -35,7 +36,7 @@ export default async function CategoryDetailPage({
   const data = await getCategoryDetail(userId, categoryId);
   if (!data) notFound();
 
-  const { category, ancestors, subcategories, topics, allCategories } = data;
+  const { category, ancestors, subcategories, topics, assignableTopics, allCategories } = data;
   const percentDone = category.topicCount
     ? Math.round((category.doneCount / category.topicCount) * 100)
     : 0;
@@ -189,11 +190,20 @@ export default async function CategoryDetailPage({
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Topik di kategori ini</h2>
-          <CreateTopicButton
-            categories={allCategories}
-            defaultCategoryId={category.id}
-            categoryName={category.name}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {assignableTopics.length > 0 && (
+              <AssignTopicsButton
+                categoryId={category.id}
+                categoryName={category.name}
+                topics={assignableTopics}
+              />
+            )}
+            <CreateTopicButton
+              categories={allCategories}
+              defaultCategoryId={category.id}
+              categoryName={category.name}
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -215,10 +225,11 @@ export default async function CategoryDetailPage({
 
         <TopicList
           topics={filtered}
+          categories={allCategories}
           emptyMessage={
             topics.length
               ? "Tidak ada topik dengan filter status ini."
-              : "Belum ada topik di kategori ini. Klik tombol + Topik baru untuk menambahkan."
+              : "Belum ada topik di kategori ini. Klik + Topik baru atau Pilih topik untuk menambahkan."
           }
         />
       </section>
